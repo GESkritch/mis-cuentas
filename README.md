@@ -23,4 +23,5 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 `bash android/build.sh` requiere Java 17 y el SDK de Android (build-tools 35.0.0, android-35) en `~/android-tools`. Para actualizar la app ya instalada se necesitan `android/firma.jks` y `android/firma.pass`, que se guardan aparte en privado.
 
 ## Versiones
+- **1.1:** el nombre de arriba también se comparte entre aparatos.
 - **1.0:** primera versión.

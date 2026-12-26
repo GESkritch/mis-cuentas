@@ -64,10 +64,10 @@ dialog::backdrop{background:#0008}
 <script>
 "use strict";
 const KEY = "mis-cuentas-v1";
-const VERSION = "1.0";
+const VERSION = "1.1";
 const LISTS = ["cuentas", "pagos"];
 /* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
-const blank = () => ({ title:"", theme:"auto", lastBackup:"", corte:0, borrados:{}, pagos:[],
+const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, pagos:[],
   cuentas:[{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
 
 const $ = s => document.querySelector(s);
@@ -91,6 +91,7 @@ function clean(raw) {
     .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
     .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
   if (Number.isFinite(raw.corte)) d.corte = raw.corte;
+  if (Number.isFinite(raw.titleMod)) d.titleMod = raw.titleMod;
   d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
     .filter(([k, v]) => /^[a-z0-9]+$/i.test(k) && Number.isFinite(v)));
   d.cuentas = d.cuentas.filter(x => !(x.id in d.borrados) || Number(x.mod || 0) > d.borrados[x.id]);
@@ -278,6 +279,9 @@ function merge(a, b) {
   /* Al restaurar se fija un corte: nada anterior vuelve, aunque este aparato no lo conociera. */
   const corte = Math.max(a.corte || 0, b.corte || 0);
   const out = { borrados, corte };
+  /* El nombre de arriba también se comparte: gana el más nuevo. */
+  const named = (b.titleMod || 0) > (a.titleMod || 0) ? b : a;
+  out.title = named.title || ""; out.titleMod = named.titleMod || 0;
   for (const list of LISTS) {
     const byId = new Map(a[list].map(x => [x.id, x]));
     for (const x of b[list]) {
@@ -289,7 +293,7 @@ function merge(a, b) {
   return out;
 }
 /* Forma estable para saber si dos copias son iguales. */
-const print = d => JSON.stringify([d.corte || 0, Object.entries(d.borrados).sort(),
+const print = d => JSON.stringify([d.corte || 0, d.title || "", d.titleMod || 0, Object.entries(d.borrados).sort(),
   LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
 
 async function github(path, options = {}) {
@@ -477,6 +481,7 @@ function restore(text) {
   c.corte = Math.max(Date.now(), data.corte + 1);
   for (const list of LISTS) for (const x of c[list]) x.mod = String(c.corte + 1);
   c.borrados = {};
+  c.titleMod = c.corte;
   data = c; storageOk = true;
 }
 
@@ -539,7 +544,9 @@ document.addEventListener("click", e => {
 document.addEventListener("change", e => {
   const key = e.target.dataset.set;
   if (!key) return;
-  data[key] = e.target.value.trim(); save(); render();
+  data[key] = e.target.value.trim();
+  if (key === "title") data.titleMod = Math.max(Date.now(), data.titleMod + 1);
+  save(); render();
 });
 $("#file").addEventListener("change", async e => {
   const file = e.target.files[0];

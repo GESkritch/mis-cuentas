@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2563eb">
+<title>Mis Cuentas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<style>
+:root{--acc:#2563eb;--bg:#f4f6fb;--card:#fff;--tx:#1c1c1e;--mut:#66666d;--line:#e4e6ee;--bad:#c62828;--warn:#a85b00;--ok:#1b7f45;color-scheme:light}
+:root[data-theme="dark"]{--bg:#0b0d17;--card:#171a2b;--tx:#f2f2f4;--mut:#a0a0a8;--line:#2b2f47;--bad:#ff7b7b;--warn:#ffb74d;--ok:#5fd694;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+header{background:var(--acc);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 12px}
+header h1{margin:0;font-size:1.15rem}header p{margin:2px 0 0;font-size:.8rem;opacity:.85}
+main{max-width:720px;margin:0 auto;padding:14px 16px calc(96px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:14px 0;font:inherit;cursor:pointer}
+nav button.on{color:var(--tx);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+h2{font-size:.95rem;margin:22px 0 10px}
+.pick{display:flex;align-items:center;gap:8px}.pick b{flex:1;text-align:center;text-transform:capitalize}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.tiles div{background:var(--card);border-radius:14px;padding:12px 6px;text-align:center;font-size:.75rem;color:var(--mut);min-width:0}
+.tiles b{display:block;font-size:1.05rem;color:var(--tx);overflow-wrap:anywhere}
+.card{display:flex;gap:10px;align-items:center;background:var(--card);border-left:5px solid var(--c,var(--line));border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0000000f}
+.grow{flex:1;min-width:0;overflow-wrap:anywhere;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sub{display:block;color:var(--mut);font-size:.85rem}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+.btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--line)}
+.btn.del{background:var(--bad)}
+.wide{width:100%}
+.link{background:none;border:0;color:var(--mut);font:inherit;padding:4px 0;cursor:pointer}
+.scroll{overflow-x:auto;background:var(--card);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}
+th,td{border-bottom:1px solid var(--line);padding:0;text-align:right}
+th{padding:10px 8px;text-transform:capitalize}td button{width:100%;min-width:76px;background:none;border:0;padding:10px 8px;color:inherit;font:inherit;text-align:right;cursor:pointer}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--card);text-align:left;font-weight:600}
+td:first-child,tfoot td{padding:10px 8px}tfoot td{font-weight:700}
+.paid{color:var(--ok)}.due{color:var(--warn)}.late{color:var(--bad)}
+.bars{display:flex;align-items:flex-end;gap:4px;height:120px;background:var(--card);border-radius:14px;padding:12px 8px 6px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:.65rem;color:var(--mut)}
+.bars i{display:block;background:var(--acc);border-radius:4px 4px 0 0}
+.menu{background:var(--card);border-radius:14px;overflow:hidden}
+.menu button{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:16px 14px;color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+.menu button:last-child{border-bottom:0}.menu span{color:var(--mut);font-size:.85rem}
+.empty{color:var(--mut);text-align:center;padding:14px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px}
+label{display:block;margin:10px 0;font-size:.85rem;color:var(--mut)}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--tx);width:min(94vw,520px);max-height:92vh;padding:0 18px 18px}
+dialog::backdrop{background:#0008}
+.bar{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.bar h2{flex:1;margin:0;font-size:1.05rem}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header><h1 id="title">Mis Cuentas</h1><p id="subtitle"></p></header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script>
+"use strict";
+const KEY = "mis-cuentas-v1";
+const VERSION = "1.0";
+const LISTS = ["cuentas", "pagos"];
+/* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
+const blank = () => ({ title:"", theme:"auto", lastBackup:"", corte:0, borrados:{}, pagos:[],
+  cuentas:[{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const iso = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const today = () => iso(new Date());
+const addDays = (date, n) => { const d = new Date(date + "T12:00"); d.setDate(d.getDate() + n); return iso(d); };
+const money = n => "$" + Math.round(Number(n) || 0).toLocaleString("es-CL");
+const monthName = (m, options = { month:"long", year:"numeric" }) => new Date(m + "-15T12:00").toLocaleDateString("es", options);
+const addMonths = (m, n) => { const d = new Date(m + "-15T12:00"); d.setMonth(d.getMonth() + n); return iso(d).slice(0, 7); };
+/* Los montos van en pesos, sin decimales: se ignoran puntos, espacios y $. */
+const amount = text => { const s = String(text).replace(/[$.\s]/g, ""); return s === "" ? "" : /^\d{1,12}$/.test(s) ? String(Number(s)) : null; };
+
+/* Acepta solo datos con la forma esperada (al cargar y al restaurar). */
+function clean(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.cuentas) || !Array.isArray(raw.pagos)) return null;
+  const d = blank();
+  for (const k of ["title","theme","lastBackup"]) if (typeof raw[k] === "string") d[k] = raw[k];
+  for (const list of LISTS) d[list] = raw[list]
+    .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
+    .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
+  if (Number.isFinite(raw.corte)) d.corte = raw.corte;
+  d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
+    .filter(([k, v]) => /^[a-z0-9]+$/i.test(k) && Number.isFinite(v)));
+  d.cuentas = d.cuentas.filter(x => !(x.id in d.borrados) || Number(x.mod || 0) > d.borrados[x.id]);
+  return d;
+}
+
+let data = blank(), storageOk = true;
+try {
+  const saved = localStorage.getItem(KEY);
+  if (saved) {
+    const c = clean(JSON.parse(saved));
+    if (c) data = c; else throw new Error("formato");
+  }
+} catch (e) { storageOk = false; }
+
+/* Si no se pudo leer lo guardado, no se sobrescribe. */
+function persist() {
+  if (!storageOk) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; }
+}
+function save() { persist(); scheduleSync(); }
+const stamp = (id, old) => String(Math.max(Date.now(), Number(old?.mod || 0) + 1, (data.borrados[id] || 0) + 1, data.corte + 1));
+function remove(list, id) {
+  const item = data[list].find(x => x.id === id);
+  if (!item) return;
+  data.borrados[id] = Math.max(Date.now(), Number(item.mod || 0) + 1);
+  data[list] = data[list].filter(x => x.id !== id);
+}
+function put(list, values) {
+  const old = data[list].find(x => x.id === values.id);
+  const item = { ...old, ...values, mod: stamp(values.id, old) };
+  delete data.borrados[values.id];
+  if (old) Object.assign(old, item); else data[list].push(item);
+}
+
+let tab = "mes", page = "", month = today().slice(0, 7), year = month.slice(0, 4);
+
+const accounts = () => [...data.cuentas].sort((a, b) => a.titulo.localeCompare(b.titulo, "es", { numeric:true }));
+const payId = (cat, m) => cat + "m" + m.replace("-", "");
+const payment = (cat, m) => data.pagos.find(p => p.id === payId(cat, m));
+const total = list => list.reduce((t, p) => t + (Number(p?.monto) || 0), 0);
+const monthPayments = m => data.cuentas.map(c => payment(c.id, m)).filter(Boolean);
+/* Vencimiento de una cuenta en un mes; el día 31 cae en el último día. */
+function dueDate(c, m) {
+  const day = Number(c.dia);
+  if (!day) return "";
+  const last = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
+  return m + "-" + String(Math.min(day, last)).padStart(2, "0");
+}
+/* paid: pagada; late: vencida; due: con monto o por vencer en 7 días. */
+function status(c, m) {
+  const p = payment(c.id, m), date = dueDate(c, m);
+  if (p?.pagado === "si") return "paid";
+  if (date && date < today()) return "late";
+  if (p || (date && date <= addDays(today(), 7))) return "due";
+  return "";
+}
+
+/* Avisos del mes anterior, de este y del que viene. */
+function alerts() {
+  const now = today().slice(0, 7), out = [];
+  for (const m of [addMonths(now, -1), now, addMonths(now, 1)]) for (const c of accounts()) {
+    const p = payment(c.id, m), date = dueDate(c, m);
+    /* Sin monto anotado solo se avisa lo que vence desde que existe algún registro de la cuenta. */
+    if (p?.pagado === "si" || !date || date > addDays(today(), 7)) continue;
+    if (!p && date < today() && !data.pagos.some(x => x.cat === c.id && x.mes < m)) continue;
+    out.push({ c, m, p, date });
+  }
+  return out;
+}
+
+function row(c, m, p, info, tone) {
+  const paid = p?.pagado === "si";
+  return `<div class="card" style="--c:${tone}"><button class="grow" data-act="pay" data-id="${c.id}" data-month="${m}"><b>${esc(c.titulo)}</b>
+    <span class="sub">${info}</span></button><b>${p?.monto ? money(p.monto) : ""}</b>
+    <button class="btn ${paid ? "alt" : ""}" data-act="toggle" data-id="${c.id}" data-month="${m}">${paid ? "✓ Pagada" : "Pagar"}</button></div>`;
+}
+const TONE = { paid:"var(--ok)", late:"var(--bad)", due:"var(--warn)", "":"var(--line)" };
+const dayText = s => new Date(s + "T12:00").toLocaleDateString("es", { day:"numeric", month:"short" });
+
+const views = {
+  mes() {
+    const list = monthPayments(month);
+    const paid = total(list.filter(p => p.pagado === "si"));
+    const before = total(monthPayments(addMonths(month, -1)));
+    const soon = month === today().slice(0, 7) ? alerts().filter(a => a.m !== month) : [];
+    return `<div class="pick"><button class="btn alt" data-act="month" data-id="-1" aria-label="Mes anterior">‹</button><b>${monthName(month)}</b>
+      <button class="btn alt" data-act="month" data-id="1" aria-label="Mes siguiente">›</button></div>
+      <div class="tiles"><div><b>${money(total(list))}</b>Total del mes</div><div><b>${money(total(list) - paid)}</b>Por pagar</div><div><b>${before ? money(before) : "—"}</b>Mes anterior</div></div>`
+      + accounts().map(c => {
+        const p = payment(c.id, month), s = status(c, month), date = dueDate(c, month);
+        const info = s === "paid" ? "Pagada" + (p.fecha ? " el " + dayText(p.fecha) : "")
+          : [date && (s === "late" ? "Venció el " : "Vence el ") + dayText(date), !p?.monto && "toca para anotar el monto"].filter(Boolean).join(" · ");
+        return row(c, month, p, esc([info, p?.nota].filter(Boolean).join(" · ")), TONE[s]);
+      }).join("")
+      + `<button class="btn alt wide" data-act="account" data-id="">+ Agregar cuenta</button>`
+      + (soon.length ? "<h2>Otros meses</h2>" + soon.map(a => row(a.c, a.m, a.p, `${a.date < today() ? "Venció" : "Vence"} el ${dayText(a.date)}`, TONE[status(a.c, a.m)])).join("") : "");
+  },
+  anio() {
+    const months = Array.from({ length:12 }, (_, i) => year + "-" + String(i + 1).padStart(2, "0"));
+    const totals = months.map(m => total(monthPayments(m)));
+    const max = Math.max(...totals, 1);
+    return `<div class="pick"><button class="btn alt" data-act="year" data-id="-1" aria-label="Año anterior">‹</button><b>${year}</b>
+      <button class="btn alt" data-act="year" data-id="1" aria-label="Año siguiente">›</button></div>
+      <div class="tiles"><div><b>${money(total(totals.map(monto => ({ monto }))))}</b>Total del año</div>
+        <div><b>${money(total(totals.map(monto => ({ monto }))) / (totals.filter(Boolean).length || 1))}</b>Promedio mensual</div>
+        <div><b>${money(Math.max(...totals))}</b>Mes más alto</div></div>
+      <div class="bars">${months.map((m, i) => `<div title="${money(totals[i])}"><i style="height:${totals[i] / max * 100}%"></i>${monthName(m, { month:"narrow" }).toUpperCase()}</div>`).join("")}</div>
+      <h2>Tabla (desliza hacia el lado)</h2><div class="scroll"><table><thead><tr><th>Cuenta</th>${months.map(m => `<th>${monthName(m, { month:"short" })}</th>`).join("")}<th>Total</th></tr></thead><tbody>`
+      + accounts().map(c => `<tr><td>${esc(c.titulo)}</td>${months.map(m => {
+          const p = payment(c.id, m);
+          return `<td><button class="${p ? status(c, m) : ""}" data-act="pay" data-id="${c.id}" data-month="${m}" aria-label="${esc(c.titulo)} ${monthName(m)}">${p?.monto ? money(p.monto) : p?.pagado === "si" ? "✓" : "·"}</button></td>`;
+        }).join("")}<td><b>${money(total(months.map(m => payment(c.id, m))))}</b></td></tr>`).join("")
+      + `</tbody><tfoot><tr><td>Total</td>${totals.map(t => `<td>${money(t)}</td>`).join("")}<td>${money(total(totals.map(monto => ({ monto }))))}</td></tr></tfoot></table></div>
+      <p class="sub">Verde: pagada. Naranja: por pagar. Rojo: vencida.</p>`;
+  },
+  mas() {
+    const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
+    if (page === "cuentas") return back + "<h2>Cuentas</h2>"
+      + accounts().map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b><span class="sub">${c.dia ? "Vence el día " + esc(c.dia) : "Sin día de vencimiento"}</span></button></div>`).join("")
+      + `<button class="btn wide" data-act="account" data-id="">+ Agregar cuenta</button>`;
+    if (page === "sync") return back + "<h2>PC y celular</h2>"
+      + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
+          <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
+        : `<p class="sub">Conecta este aparato para ver los mismos datos en el PC y en el celular.</p><button class="btn" data-act="syncOn">Conectar</button>`);
+    if (page === "respaldo") return back + "<h2>Respaldo</h2>"
+      + `<p class="sub">Último respaldo: ${data.lastBackup ? esc(dayText(data.lastBackup)) : "nunca"}.</p>
+        <div class="menu"><button data-act="export">Guardar respaldo<span>${sync ? "En GitHub" : "En este aparato"}</span></button>
+        ${sync ? `<button data-act="cloudList">Restaurar desde GitHub</button>` : ""}
+        <button data-act="import">Restaurar desde un archivo</button></div>`;
+    if (page === "apariencia") return back + "<h2>Apariencia</h2>"
+      + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
+    const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
+    return `<div class="menu">${item("page","cuentas","Cuentas", data.cuentas.length)}${item("csv","","Exportar el año a Excel", year)}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
+      <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
+  }
+};
+
+const dark = window.matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  document.documentElement.dataset.theme = data.theme === "auto" ? (dark.matches ? "dark" : "light") : data.theme;
+  window.Android?.bar?.("#2563eb");
+}
+function render() {
+  $("#view").innerHTML = views[tab]();
+  $("#nav").innerHTML = [["mes","Mes"],["anio","Año"],["mas","Más"]].map(([id, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("");
+  $("#title").textContent = data.title || "Mis Cuentas";
+  const late = alerts().filter(a => a.date < today()).length;
+  $("#subtitle").textContent = !storageOk ? "⚠️ No se puede guardar en este navegador"
+    : late ? (late === 1 ? "1 cuenta vencida" : late + " cuentas vencidas")
+    : new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" });
+  applyTheme();
+}
+
+/* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
+const SYNC_KEY = "mis-cuentas-sync";
+let sync = null, syncState = "", busy = false, again = false, timer = 0;
+try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
+
+const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = text => Uint8Array.from(atob(text.replace(/\s/g, "")), c => c.charCodeAt(0));
+
+async function makeKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name:"PBKDF2", salt, iterations:310000, hash:"SHA-256" }, base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
+}
+async function seal(obj, pass, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const out = await crypto.subtle.encrypt({ name:"AES-GCM", iv }, await makeKey(pass, salt), new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({ v:1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(out)) });
+}
+async function unseal(text, pass) {
+  const box = JSON.parse(text), salt = unb64(box.salt);
+  try {
+    const out = await crypto.subtle.decrypt({ name:"AES-GCM", iv: unb64(box.iv) }, await makeKey(pass, salt), unb64(box.data));
+    return { salt, obj: JSON.parse(new TextDecoder().decode(out)) };
+  } catch (e) { throw new Error("La clave de cifrado no coincide."); }
+}
+
+/* Une dos copias: gana el cambio más nuevo y los borrados se respetan. */
+function merge(a, b) {
+  const borrados = { ...a.borrados };
+  for (const [id, t] of Object.entries(b.borrados)) borrados[id] = Math.max(t, borrados[id] || 0);
+  /* Al restaurar se fija un corte: nada anterior vuelve, aunque este aparato no lo conociera. */
+  const corte = Math.max(a.corte || 0, b.corte || 0);
+  const out = { borrados, corte };
+  for (const list of LISTS) {
+    const byId = new Map(a[list].map(x => [x.id, x]));
+    for (const x of b[list]) {
+      const mine = byId.get(x.id);
+      if (!mine || Number(x.mod || 0) > Number(mine.mod || 0)) byId.set(x.id, x);
+    }
+    out[list] = [...byId.values()].filter(x => (!corte || Number(x.mod || 0) > corte) && (!(x.id in borrados) || Number(x.mod || 0) > borrados[x.id]));
+  }
+  return out;
+}
+/* Forma estable para saber si dos copias son iguales. */
+const print = d => JSON.stringify([d.corte || 0, Object.entries(d.borrados).sort(),
+  LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
+
+async function github(path, options = {}) {
+  const res = await fetch("https://api.github.com/repos/" + sync.repo + path, { cache:"no-store", ...options,
+    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token } });
+  if (res.status === 401) throw new Error("El código de acceso no es válido o venció.");
+  if (res.status === 403) throw new Error("El código no tiene permiso para escribir, o hubo demasiados intentos.");
+  return res;
+}
+async function readFile(path, pass) {
+  const res = await github(path);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("GitHub respondió " + res.status + ".");
+  const meta = await res.json();
+  const content = meta.content || (await (await github("/git/blobs/" + meta.sha)).json()).content;
+  return { sha: meta.sha, ...await unseal(new TextDecoder().decode(unb64(content)), pass) };
+}
+
+async function syncOnce() {
+  const file = "/contents/datos.json";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const found = await readFile(file, sync.pass);
+    if (!found && !(await github("")).ok) throw new Error("No se encuentra el repositorio o el código no tiene acceso.");
+    const remote = found ? clean(found.obj) : null;
+    if (found && !remote) throw new Error("La copia de internet está dañada.");
+    const salt = found ? found.salt : crypto.getRandomValues(new Uint8Array(16));
+
+    /* Con un formulario abierto no se cambian los datos: se intenta después. */
+    if (dlg.open || !sync) return false;
+    const merged = merge(data, remote || { borrados:{}, cuentas:[], pagos:[] });
+    const changed = print(merged) !== print(data);
+    Object.assign(data, merged);
+    if (changed) { persist(); refresh(); }
+    if (remote && print(merged) === print(remote)) return true;
+
+    const body = { message:"sincronizar", content: btoa(await seal({ ...data, ...merged }, sync.pass, salt)), sha: found?.sha };
+    const res = await github(file, { method:"PUT", body: JSON.stringify(body) });
+    if (res.ok) return true;
+    if (res.status !== 409 && res.status !== 422) throw new Error(res.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + res.status + ").");
+  }
+  throw new Error("Otro aparato está guardando. Se intentará de nuevo.");
+}
+
+/* Copia fechada y cifrada en la carpeta respaldos/ del repositorio privado. */
+async function backupToGithub() {
+  const content = btoa(await seal(data, sync.pass, crypto.getRandomValues(new Uint8Array(16))));
+  const name = "cuentas-" + today() + "-" + uid() + ".json";
+  const res = await github("/contents/respaldos/" + name, { method:"PUT", body: JSON.stringify({ message:"respaldo", content }) });
+  if (!res.ok) throw new Error(res.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + res.status + ").");
+  data.lastBackup = today(); persist();
+}
+
+function setState(text) {
+  syncState = text;
+  const el = $("#syncState");
+  if (el) el.textContent = text;
+}
+/* No se redibuja mientras se escribe en un ajuste. */
+function refresh() {
+  if (!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) render();
+}
+async function syncNow() {
+  if (!sync || !storageOk) return;
+  if (busy) { again = true; return; }
+  busy = true;
+  setState("Sincronizando…");
+  try {
+    const done = await syncOnce();
+    /* Además, un respaldo automático por semana. */
+    if (done && data.pagos.length && (!data.lastBackup || data.lastBackup <= addDays(today(), -7))) await backupToGithub().catch(() => {});
+    if (done) setState("Sincronizado " + new Date().toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }));
+    else { setState("Pendiente"); scheduleSync(); }
+  } catch (e) {
+    setState(e instanceof TypeError ? "Sin conexión. Se subirá cuando vuelva." : e.message);
+  }
+  busy = false;
+  if (again) { again = false; scheduleSync(); }
+}
+function scheduleSync() { if (!sync) return; clearTimeout(timer); timer = setTimeout(syncNow, 3000); }
+
+function connect(v) {
+  const next = { repo: v.repo.trim(), token: v.token.trim(), pass: v.pass };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(next.repo) || !next.token || next.pass.length < 8)
+    return "Revisa el repositorio, pega el código y usa una clave de 8 letras o más.";
+  sync = next;
+  try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {}
+  setTimeout(syncNow);
+}
+function disconnect() {
+  sync = null; syncState = ""; clearTimeout(timer);
+  try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+}
+
+/* ---------- Formularios ---------- */
+const dlg = $("#dlg");
+const field = (name, label, value, attrs = "") => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+
+function ask(title, body, ok, onOk, onDelete) {
+  dlg.innerHTML = `<form novalidate><div class="bar"><button type="button" class="btn alt" id="cancel">Cerrar</button><h2>${esc(title)}</h2>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div>
+    <p class="sub late" id="err"></p>${body}
+    ${onDelete ? `<div class="row"><button type="button" class="btn del" id="del">Borrar</button></div>` : ""}</form>`;
+  dlg.querySelector("form").onsubmit = e => {
+    e.preventDefault();
+    const error = onOk && onOk(Object.fromEntries(new FormData(e.target)));
+    if (error) { $("#err").textContent = error; return; }
+    dlg.close(); save(); render();
+  };
+  $("#cancel").onclick = () => dlg.close();
+  if (onDelete) $("#del").onclick = e => {
+    if (e.target.dataset.sure) { onDelete(); dlg.close(); save(); render(); }
+    else { e.target.dataset.sure = 1; e.target.textContent = "¿Seguro? Toca otra vez"; }
+  };
+  if (!dlg.open) dlg.showModal();
+}
+
+function editPayment(cat, m) {
+  const c = data.cuentas.find(x => x.id === cat);
+  if (!c) return;
+  const p = payment(cat, m), id = payId(cat, m);
+  ask(c.titulo + " · " + monthName(m),
+    field("monto", "Monto ($)", p?.monto || "", `inputmode="numeric" autocomplete="off"`)
+    + `<label><input type="checkbox" name="pagado" ${p?.pagado === "si" ? "checked" : ""}>Ya está pagada</label>`
+    + field("fecha", "Fecha de pago (si está pagada)", p?.fecha || "", `type="date"`)
+    + field("nota", "Nota (opcional)", p?.nota || ""),
+    "Guardar", v => {
+      const value = amount(v.monto);
+      if (value === null) return "Escribe el monto solo con números.";
+      const paid = v.pagado === "on";
+      if (!value && !paid && !v.nota.trim()) return "Falta el monto.";
+      put("pagos", { id, cat, mes: m, monto: value, pagado: paid ? "si" : "", fecha: paid ? v.fecha || today() : "", nota: v.nota.trim() });
+    }, p ? () => remove("pagos", id) : null);
+}
+/* Botón Pagar: sin monto anotado abre el formulario con la casilla marcada. */
+function toggle(cat, m) {
+  const p = payment(cat, m);
+  if (p?.pagado === "si") return put("pagos", { id: p.id, pagado:"", fecha:"" }), save();
+  if (p?.monto) return put("pagos", { id: p.id, pagado:"si", fecha: today() }), save();
+  editPayment(cat, m);
+  dlg.querySelector("[name=pagado]").checked = true;
+}
+function editAccount(id) {
+  const c = data.cuentas.find(x => x.id === id);
+  ask(c ? "Editar cuenta" : "Agregar cuenta",
+    field("titulo", "Nombre (ej.: Gas, Internet, Arriendo)", c?.titulo || "")
+    + field("dia", "Día del mes en que vence (opcional)", c?.dia || "", `inputmode="numeric"`)
+    + (c ? `<p class="sub">Al borrarla se quitan sus montos de las tablas.</p>` : ""),
+    "Guardar", v => {
+      const titulo = v.titulo.trim(), dia = v.dia.trim();
+      if (!titulo) return "Falta el nombre.";
+      if (dia && !/^([1-9]|[12]\d|3[01])$/.test(dia)) return "El día debe ser un número del 1 al 31.";
+      put("cuentas", { id: c?.id || uid(), titulo, dia });
+    }, c ? () => remove("cuentas", c.id) : null);
+}
+
+/* CSV con ; (Excel en español), igual que la planilla: cuentas por mes. */
+function csv(y) {
+  const months = Array.from({ length:12 }, (_, i) => y + "-" + String(i + 1).padStart(2, "0"));
+  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const line = values => values.map(cell).join(";");
+  return "\ufeff" + [line(["Categoria", ...months.map(m => monthName(m, { month:"long" }))]),
+    ...accounts().map(c => line([c.titulo, ...months.map(m => payment(c.id, m)?.monto || "")]))].join("\r\n");
+}
+
+async function download(filename, text, type) {
+  /* En la APK, Android pregunta dónde guardar. */
+  if (window.Android) return new Promise(done => { window.onSaved = done; window.Android.save(filename, type, text); });
+  const file = new File([text], filename, { type });
+  if (navigator.canShare?.({ files:[file] }) && /Android|iPhone|iPad/.test(navigator.userAgent)) {
+    try { await navigator.share({ files:[file] }); return true; }
+    catch (e) { if (e.name === "AbortError") return false; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
+}
+
+/* Restaurar reemplaza todo y manda también sobre lo que hay en internet. */
+function restore(text) {
+  let c = null;
+  try { c = clean(JSON.parse(text)); } catch (e) {}
+  if (!c) return "Ese archivo no es un respaldo válido.";
+  c.corte = Math.max(Date.now(), data.corte + 1);
+  for (const list of LISTS) for (const x of c[list]) x.mod = String(c.corte + 1);
+  c.borrados = {};
+  data = c; storageOk = true;
+}
+
+const message = (title, text) => ask(title, `<p>${esc(text)}</p>`, "");
+const errorText = e => e instanceof TypeError ? "Sin conexión." : e.message;
+const actions = {
+  tab: id => { tab = id; page = ""; window.scrollTo(0, 0); },
+  page: id => { page = id; window.scrollTo(0, 0); },
+  month: id => { month = addMonths(month, Number(id)); },
+  year: id => { year = String(Number(year) + Number(id)); },
+  pay: (id, el) => editPayment(id, el.dataset.month),
+  toggle: (id, el) => toggle(id, el.dataset.month),
+  account: editAccount,
+  csv: () => download("cuentas-" + year + ".csv", csv(year), "text/csv"),
+  export: async () => {
+    if (sync) {
+      message("Guardando…", "Subiendo el respaldo cifrado.");
+      try { await backupToGithub(); render(); message("Respaldo guardado", "Quedó cifrado en tu repositorio privado."); }
+      catch (e) { message("No se pudo guardar", errorText(e)); }
+      return;
+    }
+    if (await download("cuentas-" + today() + ".json", JSON.stringify(data), "application/json")) {
+      data.lastBackup = today(); save(); render();
+    }
+  },
+  cloudList: async () => {
+    message("Buscando…", "Un momento.");
+    try {
+      const res = await github("/contents/respaldos");
+      if (!res.ok && res.status !== 404) throw new Error("GitHub respondió " + res.status + ".");
+      const names = res.ok ? (await res.json()).map(f => f.name).filter(n => /^[\w.-]+\.json$/.test(n)).sort().reverse() : [];
+      if (!names.length) return message("Sin respaldos", "Todavía no hay respaldos guardados.");
+      ask("Elige un respaldo", `<div class="menu">${names.slice(0, 30).map(n => `<button type="button" data-act="cloudOpen" data-id="${n}">${n.replace(".json", "")}</button>`).join("")}</div>`, "");
+    } catch (e) { message("No se pudo leer", errorText(e)); }
+  },
+  cloudOpen: async name => {
+    try {
+      const found = await readFile("/contents/respaldos/" + name, sync.pass);
+      if (!found) throw new Error("No se encontró el respaldo.");
+      ask("Restaurar respaldo", `<p>Reemplaza todo lo que hay ahora por <b>${esc(name)}</b>.</p>`, "Restaurar", () => restore(JSON.stringify(found.obj)));
+    } catch (e) { message("No se pudo restaurar", errorText(e)); }
+  },
+  import: () => $("#file").click(),
+  syncOn: () => ask("Conectar sincronización",
+    field("repo", "Repositorio privado", "GESkritch/cuentas-datos")
+    + field("token", "Código de acceso de GitHub", "", `type="password"`)
+    + field("pass", "Tu clave de cifrado (mínimo 8 letras, igual en todos tus aparatos)", "", `type="password"`)
+    + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
+    "Conectar", connect),
+  syncNow: () => { syncNow(); },
+  syncOff: () => { disconnect(); }
+};
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  actions[el.dataset.act](el.dataset.id, el);
+  if (!dlg.open) render();
+});
+document.addEventListener("change", e => {
+  const key = e.target.dataset.set;
+  if (!key) return;
+  data[key] = e.target.value.trim(); save(); render();
+});
+$("#file").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  e.target.value = "";
+  ask("Restaurar respaldo", "<p>Esto reemplaza todo lo que hay ahora.</p>", "Restaurar", () => restore(text));
+});
+dark.addEventListener("change", applyTheme);
+/* Botón "atrás" de Android: cierra el formulario o vuelve al inicio. */
+window.goBack = () => {
+  if (dlg.open) { dlg.close(); return true; }
+  if (page) { page = ""; render(); return true; }
+  if (tab !== "mes") { tab = "mes"; render(); return true; }
+  return false;
+};
+
+render();
+navigator.storage?.persist?.().catch(() => {});
+
+/* Si la página cambió en internet, se vuelve a cargar sola. */
+let pageTag = null;
+async function checkUpdate() {
+  if (location.protocol !== "https:") return;
+  try {
+    const res = await fetch("index.html", { method:"HEAD", cache:"no-cache" });
+    const tag = res.ok && (res.headers.get("etag") || res.headers.get("last-modified"));
+    if (!tag) return;
+    if (pageTag && tag !== pageTag && !dlg.open && !["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)) location.reload();
+    else pageTag ||= tag;
+  } catch (e) {}
+}
+checkUpdate();
+setInterval(() => { if (!document.hidden) checkUpdate(); }, 300000);
+syncNow();
+setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+document.addEventListener("visibilitychange", () => { syncNow(); if (!document.hidden) { checkUpdate(); if (!dlg.open) refresh(); } });
+window.addEventListener?.("online", syncNow);
+/* Otra pestaña del mismo navegador cambió los datos. */
+window.addEventListener?.("storage", e => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { const c = clean(JSON.parse(e.newValue)); if (c) { Object.assign(data, merge(data, c)); if (!dlg.open) refresh(); } } catch (x) {}
+});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

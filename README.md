@@ -1,0 +1,26 @@
+<img src="assets/icon-192.png" width="72" height="72" alt="">
+
+# Mis Cuentas
+
+Control de las cuentas del mes (agua, luz y las que agregues), en el PC y en Android.
+
+- **Web:** https://geskritch.github.io/mis-cuentas/
+- **APK:** en [Releases](https://github.com/GESkritch/mis-cuentas/releases)
+
+## Funciones
+Monto y estado de cada cuenta por mes, avisos de vencimiento dentro de la app, tabla y gráfico del año, exportación a Excel (CSV), respaldo y modo oscuro.
+
+## Datos y seguridad
+Los datos quedan en cada aparato, sin cifrar. La sincronización es opcional: sube una copia cifrada (AES-GCM) a un repositorio privado de GitHub con un código de acceso limitado a ese repositorio. Este repositorio no contiene datos, claves ni la firma de la APK.
+
+## Recuperar o instalar
+1. Instala la APK del último release (o abre la web).
+2. En **Más → PC y celular**, conecta con tu código de acceso y tu clave de cifrado.
+
+## Desarrollo
+Sin dependencias: la app es `index.html`. La APK muestra la web, así que los cambios publicados llegan solos; solo se crea una APK nueva si cambia `android/`.
+
+`bash android/build.sh` requiere Java 17 y el SDK de Android (build-tools 35.0.0, android-35) en `~/android-tools`. Para actualizar la app ya instalada se necesitan `android/firma.jks` y `android/firma.pass`, que se guardan aparte en privado.
+
+## Versiones
+- **1.0:** primera versión.

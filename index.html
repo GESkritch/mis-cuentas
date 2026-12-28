@@ -75,12 +75,12 @@ function extraProfiles() {
 const PROFILE = extraProfiles().find(p => p.id === read("mis-cuentas-perfil"))?.id || "";
 const keyOf = (base, id) => base + (id ? "-" + id : "");
 const KEY = keyOf("mis-cuentas-v1", PROFILE);
-const VERSION = "2.5";
-const LISTS = ["carpetas", "cuentas", "pagos"];
+const VERSION = "2.6";
+const LISTS = ["carpetas", "cuentas", "pagos", "aparatos"];
 const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
 const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
 /* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
-const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, carpetas:[], pagos:[],
+const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, carpetas:[], pagos:[], aparatos:[],
   cuentas: PROFILE ? [] : [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
 
 const $ = s => document.querySelector(s);
@@ -326,9 +326,10 @@ const views = {
         <button data-act="import">Restaurar desde un archivo</button></div>`;
     if (page === "apariencia") return back + "<h2>Apariencia</h2>"
       + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
+        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>
+        <label>Nombre de este aparato (ej.: Celular de David)<input data-device value="${esc(read("mis-cuentas-nombre-aparato") || "")}" placeholder="${esc(deviceType())}"></label>`;
     const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<div class="menu">${item("page","perfiles","Cambiar o añadir cuenta", esc(profiles().find(p => p.id === PROFILE).name))}${item("page","mensuales","Mensuales (pagos e ingresos)", data.cuentas.filter(isFixed).length)}${item("page","carpetas","Carpetas", data.carpetas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
+    return `<div class="menu">${item("page","perfiles","Cambiar o añadir cuenta", esc(profiles().find(p => p.id === PROFILE).name))}${item("page","mensuales","Mensuales (pagos e ingresos)", data.cuentas.filter(isFixed).length)}${item("page","carpetas","Carpetas", data.carpetas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${PROFILE ? "" : item("devices","","Aparatos conectados")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
       <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
   }
 };
@@ -399,19 +400,19 @@ function merge(a, b) {
 const print = d => JSON.stringify([d.corte || 0, d.title || "", d.titleMod || 0, Object.entries(d.borrados).sort(),
   LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
 
-async function github(path, options = {}) {
-  const res = await fetch("https://api.github.com/repos/" + sync.repo + path, { cache:"no-store", ...options,
-    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token } });
+async function github(path, options = {}, cfg = sync) {
+  const res = await fetch("https://api.github.com/repos/" + cfg.repo + path, { cache:"no-store", ...options,
+    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + cfg.token } });
   if (res.status === 401) throw new Error("El código de acceso no es válido o venció.");
   if (res.status === 403) throw new Error("El código no tiene permiso para escribir, o hubo demasiados intentos.");
   return res;
 }
-async function readFile(path, pass) {
-  const res = await github(path);
+async function readFile(path, pass, cfg = sync) {
+  const res = await github(path, {}, cfg);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error("GitHub respondió " + res.status + ".");
   const meta = await res.json();
-  const content = meta.content || (await (await github("/git/blobs/" + meta.sha)).json()).content;
+  const content = meta.content || (await (await github("/git/blobs/" + meta.sha, {}, cfg)).json()).content;
   return { sha: meta.sha, ...await unseal(new TextDecoder().decode(unb64(content)), pass) };
 }
 
@@ -426,7 +427,7 @@ async function syncOnce() {
 
     /* Con un formulario abierto no se cambian los datos: se intenta después. */
     if (dlg.open || !sync) return false;
-    const merged = merge(data, remote || { borrados:{}, carpetas:[], cuentas:[], pagos:[] });
+    const merged = merge(data, remote || { borrados:{}, carpetas:[], cuentas:[], pagos:[], aparatos:[] });
     const changed = print(merged) !== print(data);
     Object.assign(data, merged);
     if (changed) { persist(); refresh(); }
@@ -458,12 +459,52 @@ function setState(text) {
 function refresh() {
   if (!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) render();
 }
+/* ---------- Aparatos conectados ---------- */
+function deviceId() {
+  let id = read("mis-cuentas-aparato");
+  if (!/^[a-z0-9]+$/.test(id || "")) { id = "d" + uid(); try { localStorage.setItem("mis-cuentas-aparato", id); } catch (e) {} }
+  return id;
+}
+function deviceType() {
+  const ua = navigator.userAgent || "";
+  const system = /Android/.test(ua) ? "Celular o tableta Android" : /iPhone|iPad/.test(ua) ? "iPhone o iPad" : /Windows/.test(ua) ? "PC con Windows" : /Mac/.test(ua) ? "Mac" : "Otro aparato";
+  return system + (window.Android ? " (app)" : " (navegador)");
+}
+/* Se anota en los datos de la cuenta, como mucho una vez al día. */
+function register() {
+  const id = deviceId(), name = (read("mis-cuentas-nombre-aparato") || "").trim() || deviceType();
+  const old = data.aparatos.find(x => x.id === id);
+  if (old && old.visto === today() && old.titulo === name) return;
+  put("aparatos", { id, titulo: name, tipo: deviceType(), visto: today() });
+  persist();
+}
+/* Desde la cuenta principal: los aparatos de cada cuenta que hay en este aparato. */
+async function showDevices() {
+  message("Aparatos conectados", "Buscando…");
+  let html = "";
+  for (const who of profiles()) {
+    let cfg = null, list = [], note = "";
+    try { cfg = who.id === PROFILE ? sync : JSON.parse(read(keyOf("mis-cuentas-sync", who.id))); } catch (e) {}
+    if (!cfg) note = "No está conectada a internet en este aparato.";
+    else try {
+      const found = await readFile("/contents/datos.json", cfg.pass, cfg);
+      list = (found && clean(found.obj)?.aparatos) || [];
+    } catch (e) { note = errorText(e); }
+    list.sort((a, b) => String(b.visto).localeCompare(String(a.visto)));
+    html += `<h2>${esc(who.name)}</h2>` + (list.map(d => `<div class="card"><div class="grow"><b>${esc(d.titulo)}${d.id === deviceId() ? " · este" : ""}</b>
+      <span class="sub">${esc(d.tipo)} · última conexión ${d.visto ? esc(dayText(d.visto)) : "sin fecha"}</span></div></div>`).join("") || `<div class="empty">${esc(note || "Ningún aparato anotado todavía.")}</div>`);
+  }
+  if (!dlg.open) return;
+  ask("Aparatos conectados", html + `<p class="sub">Para quitarle el acceso a alguien, borra su código en <a href="https://github.com/settings/personal-access-tokens" ${window.Android ? "" : 'target="_blank" rel="noopener noreferrer"'}>GitHub</a>. Conviene un código por persona.</p>`, "");
+}
+
 async function syncNow() {
   if (!sync || !storageOk) return;
   if (busy) { again = true; return; }
   busy = true;
   setState("Sincronizando…");
   try {
+    if (!dlg.open) register();
     const done = await syncOnce();
     /* Además, un respaldo automático por semana. */
     if (done && data.pagos.length && (!data.lastBackup || data.lastBackup <= addDays(today(), -7))) await backupToGithub().catch(() => {});
@@ -787,6 +828,7 @@ const actions = {
   account: editAccount,
   folder: editFolder,
   move: chooseFolder,
+  devices: showDevices,
   moveHere: (id, el) => { moveTo(id, el.dataset.folder); dlg.close(); save(); },
   fold: id => { closed.has(id) ? closed.delete(id) : closed.add(id); },
   test: () => { window.Android.reminders(JSON.stringify(reminders())); window.Android.testReminder(); },
@@ -855,6 +897,11 @@ document.addEventListener("click", e => {
   if (!dlg.open) render();
 });
 document.addEventListener("change", e => {
+  if (e.target.dataset.device !== undefined) {
+    try { localStorage.setItem("mis-cuentas-nombre-aparato", e.target.value.trim()); } catch (x) {}
+    if (sync) { register(); scheduleSync(); }
+    return;
+  }
   const key = e.target.dataset.set;
   if (!key) return;
   data[key] = e.target.value.trim();

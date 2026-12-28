@@ -67,14 +67,20 @@ dialog::backdrop{background:#0008}
 <script>
 "use strict";
 const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-const KEY = "mis-cuentas-v1";
-const VERSION = "2.2";
+/* Cuentas añadidas en este aparato, cada una con datos, repositorio y clave propios. La principal tiene id "". */
+function extraProfiles() {
+  try { return JSON.parse(read("mis-cuentas-perfiles") || "[]").filter(p => /^[a-z0-9]+$/.test(p.id)); } catch (e) { return []; }
+}
+const PROFILE = extraProfiles().find(p => p.id === read("mis-cuentas-perfil"))?.id || "";
+const keyOf = (base, id) => base + (id ? "-" + id : "");
+const KEY = keyOf("mis-cuentas-v1", PROFILE);
+const VERSION = "2.3";
 const LISTS = ["carpetas", "cuentas", "pagos"];
 const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
 const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
 /* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
 const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, carpetas:[], pagos:[],
-  cuentas: [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
+  cuentas: PROFILE ? [] : [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -194,15 +200,27 @@ function banner() {
   return alerts().map(a => `<div class="card alert" style="--c:${a.date < today() ? "var(--bad)" : "var(--warn)"}"><button class="grow" data-act="pay" data-id="${a.c.id}" data-month="${a.m}">
     <b>⏰ ${esc(a.c.titulo)}: ${left(a.date)}</b><span class="sub">${dayText(a.date)}${a.p?.monto ? " · " + money(a.p.monto) : ""}</span></button></div>`).join("");
 }
-/* Avisos de los próximos 12 meses para que Android los muestre con la app cerrada. */
+/* Datos guardados de otra cuenta de este aparato. */
+function stored(id) {
+  try { return clean(JSON.parse(read(keyOf("mis-cuentas-v1", id)))); } catch (e) { return null; }
+}
+const profiles = () => [{ id:"" }, ...extraProfiles()].map(p => ({ id: p.id,
+  name: (p.id === PROFILE ? data.title : stored(p.id)?.title) || p.name || "Mi cuenta" }));
+/* Avisos de los próximos 12 meses (de todas las cuentas) para que Android los muestre con la app cerrada. */
 function reminders() {
-  const out = [], now = today().slice(0, 7);
-  for (let k = -1; k <= 12; k++) for (const c of data.cuentas) {
-    const m = addMonths(now, k), date = dueDate(c, m);
-    if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
-    if (date < today() && !c.desde && !payment(c.id, m)) continue;
-    out.push({ t: c.titulo, due: date, from: addDays(date, -notice(c)) });
+  const out = [], now = today().slice(0, 7), mine = data, many = extraProfiles().length;
+  for (const who of profiles()) {
+    const d = who.id === PROFILE ? mine : stored(who.id);
+    if (!d) continue;
+    data = d;
+    for (let k = -1; k <= 12; k++) for (const c of d.cuentas) {
+      const m = addMonths(now, k), date = dueDate(c, m);
+      if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
+      if (date < today() && !c.desde && !payment(c.id, m)) continue;
+      out.push({ t: (many ? who.name + " · " : "") + c.titulo, due: date, from: addDays(date, -notice(c)) });
+    }
   }
+  data = mine;
   return out;
 }
 
@@ -260,6 +278,11 @@ const views = {
       + groups(accounts()).map(g => (g.id ? `<button class="folder" data-act="folder" data-id="${g.id}"><span>📁 ${esc(g.titulo)}</span><span>Editar ›</span></button>` : g.titulo ? "<h2>Sin carpeta</h2>" : "")
         + g.items.map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b><span class="sub">${c.dia ? "Vence el día " + esc(c.dia) + " · " + EVERY.find(e => e[0] === (c.cada || "1"))?.[1].toLowerCase() : "Sin vencimiento"}</span></button></div>`).join("")).join("")
       + `<div class="row two"><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button><button class="btn" data-act="account" data-id="">+ Cuenta</button></div>`;
+    if (page === "perfiles") return back + "<h2>Cuentas en este aparato</h2><div class=\"menu\">"
+      + profiles().map(p => `<button data-act="use" data-id="${p.id}">${esc(p.name)}<span>${p.id === PROFILE ? "✓ En uso" : "Cambiar ›"}</span></button>`).join("")
+      + `</div><div class="row two"><button class="btn" data-act="addProfile">+ Añadir otra cuenta</button></div>`
+      + (PROFILE ? `<div class="row two"><button class="btn alt" data-act="dropProfile">Quitar esta cuenta del aparato</button></div>` : "")
+      + `<p class="sub">Cada cuenta tiene sus propios datos. Para conectarla, cámbiate a ella y entra en PC y celular.</p>`;
     if (page === "sync") return back + "<h2>PC y celular</h2>"
       + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
           <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
@@ -273,7 +296,7 @@ const views = {
       + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
     const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<div class="menu">${item("page","cuentas","Carpetas y cuentas", data.cuentas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
+    return `<div class="menu">${item("page","perfiles","Cambiar o añadir cuenta", esc(profiles().find(p => p.id === PROFILE).name))}${item("page","cuentas","Carpetas y cuentas", data.cuentas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
       <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
   }
 };
@@ -286,7 +309,7 @@ function applyTheme() {
 function render() {
   $("#view").innerHTML = views[tab]();
   $("#nav").innerHTML = [["mes","Mes"],["anio","Año"],["mas","Más"]].map(([id, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("");
-  $("#title").textContent = data.title || "Mis Cuentas";
+  $("#title").textContent = data.title || extraProfiles().find(p => p.id === PROFILE)?.name || "Mis Cuentas";
   window.Android?.reminders?.(JSON.stringify(reminders()));
   const late = alerts().filter(a => a.date < today()).length;
   $("#subtitle").textContent = !storageOk ? "⚠️ No se puede guardar en este navegador"
@@ -296,7 +319,7 @@ function render() {
 }
 
 /* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
-const SYNC_KEY = "mis-cuentas-sync";
+const SYNC_KEY = keyOf("mis-cuentas-sync", PROFILE);
 let sync = null, syncState = "", busy = false, again = false, timer = 0;
 try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
 
@@ -693,6 +716,24 @@ const actions = {
   folder: editFolder,
   fold: id => { closed.has(id) ? closed.delete(id) : closed.add(id); },
   test: () => { window.Android.reminders(JSON.stringify(reminders())); window.Android.testReminder(); },
+  use: id => { if (id !== PROFILE) { localStorage.setItem("mis-cuentas-perfil", id); location.reload(); } },
+  addProfile: () => ask("Añadir otra cuenta", field("name", "Nombre (ej.: Transportes Carrillo)", ""), "Añadir", v => {
+    const name = v.name.trim();
+    if (!name) return "Falta el nombre.";
+    const id = uid();
+    localStorage.setItem("mis-cuentas-perfiles", JSON.stringify([...extraProfiles(), { id, name }]));
+    localStorage.setItem("mis-cuentas-perfil", id);
+    setTimeout(() => location.reload());
+  }),
+  dropProfile: () => ask("Quitar cuenta", `<p>${sync ? "Se quita de este aparato. La copia de GitHub se mantiene." : "Esta cuenta no está conectada: <b>sus datos se perderán</b>."}</p>`, "Quitar", () => {
+    const id = PROFILE;
+    clearTimeout(timer); sync = null; storageOk = false;
+    localStorage.removeItem(keyOf("mis-cuentas-v1", id));
+    localStorage.removeItem(keyOf("mis-cuentas-sync", id));
+    localStorage.setItem("mis-cuentas-perfiles", JSON.stringify(extraProfiles().filter(p => p.id !== id)));
+    localStorage.removeItem("mis-cuentas-perfil");
+    setTimeout(() => location.reload());
+  }),
   excel: () => download("cuentas-" + year + ".xlsx", report(year), XLSX_TYPE),
   export: async () => {
     if (sync) {
@@ -724,7 +765,7 @@ const actions = {
   },
   import: () => $("#file").click(),
   syncOn: () => ask("Conectar sincronización",
-    field("repo", "Repositorio privado", "GESkritch/cuentas-datos")
+    field("repo", "Repositorio privado", PROFILE ? "GESkritch/cuentas-empresa-datos" : "GESkritch/cuentas-datos")
     + field("token", "Código de acceso de GitHub", "", `type="password"`)
     + field("pass", "Tu clave de cifrado (mínimo 8 letras, igual en todos tus aparatos)", "", `type="password"`)
     + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
@@ -764,7 +805,7 @@ window.goBack = () => {
 
 /* Lo anotado en la antigua pestaña Empresa (2.0) pasa a una carpeta, una sola vez. */
 function joinCompany() {
-  if (!storageOk || read("mis-cuentas-unida")) return;
+  if (PROFILE || !storageOk || read("mis-cuentas-unida")) return;
   let old = null;
   try { old = clean(JSON.parse(read("mis-cuentas-v1-empresa"))); } catch (e) {}
   if (old) {

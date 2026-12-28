@@ -23,6 +23,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 `bash android/build.sh` requiere Java 17 y el SDK de Android (build-tools 35.0.0, android-35) en `~/android-tools`. Para actualizar la app ya instalada se necesitan `android/firma.jks` y `android/firma.pass`, que se guardan aparte en privado.
 
 ## Versiones
+- **2.3:** se pueden añadir otras cuentas (por ejemplo, la de la empresa) y cambiar entre ellas.
 - **2.2:** Excel con formato y varias hojas; proveedor, N° de cliente, enlace de pago y monto fijo por cuenta.
 - **2.1:** una sola aplicación (sin pestañas Personal y Empresa) y sin botón de actualizar.
 - **2.0:** dos espacios separados (personal y empresa), carpetas, repetición y recordatorios por cuenta, avisos en el celular, N° de factura y forma de pago.

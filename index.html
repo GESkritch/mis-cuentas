@@ -30,6 +30,11 @@ h2{font-size:.95rem;margin:22px 0 10px}
 .btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--line)}
 .btn.del{background:var(--bad)}
 .wide{width:100%}
+#spaces{display:flex;gap:6px;margin-top:8px}#spaces button{flex:1;min-width:0;border:1px solid #fff8;background:none;color:#fff;border-radius:20px;padding:6px;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#spaces button.on{background:#fff;color:#111;font-weight:700}
+.folder{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;color:var(--tx);font:inherit;font-weight:700;padding:14px 4px 8px;cursor:pointer;text-align:left}
+.two>*{flex:1}.alert{background:color-mix(in srgb,var(--c) 14%,var(--card))}
+tr.group td{font-weight:700;padding:10px 8px;background:var(--bg)}
 .link{background:none;border:0;color:var(--mut);font:inherit;padding:4px 0;cursor:pointer}
 .scroll{overflow-x:auto;background:var(--card);border-radius:14px}
 table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}
@@ -56,19 +61,29 @@ dialog::backdrop{background:#0008}
 </style>
 </head>
 <body>
-<header><h1 id="title">Mis Cuentas</h1><p id="subtitle"></p></header>
+<header><h1 id="title">Mis Cuentas</h1><p id="subtitle"></p><div id="spaces"></div></header>
 <main id="view"></main>
 <nav id="nav"></nav>
 <dialog id="dlg"></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
 "use strict";
-const KEY = "mis-cuentas-v1";
-const VERSION = "1.1";
-const LISTS = ["cuentas", "pagos"];
+/* Dos espacios separados: cada uno con sus datos, su repositorio y su clave. */
+const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const SPACE = read("mis-cuentas-espacio") === "empresa" ? "empresa" : "personal";
+const SPACES = { personal:{ name:"Personal", suffix:"", repo:"GESkritch/cuentas-datos", color:"#2563eb" },
+  empresa:{ name:"Empresa", suffix:"-empresa", repo:"GESkritch/cuentas-empresa-datos", color:"#0f766e" } };
+const KEY = "mis-cuentas-v1" + SPACES[SPACE].suffix;
+const VERSION = "2.0";
+/* Versión de la parte Android: subirla junto con la de MainActivity cuando haya que instalar otra APK. */
+const APK = 2;
+const APK_URL = "https://github.com/GESkritch/mis-cuentas/releases/latest/download/MisCuentas.apk";
+const LISTS = ["carpetas", "cuentas", "pagos"];
+const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
+const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
 /* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
-const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, pagos:[],
-  cuentas:[{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
+const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, carpetas:[], pagos:[],
+  cuentas: SPACE === "empresa" ? [] : [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -87,7 +102,7 @@ function clean(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.cuentas) || !Array.isArray(raw.pagos)) return null;
   const d = blank();
   for (const k of ["title","theme","lastBackup"]) if (typeof raw[k] === "string") d[k] = raw[k];
-  for (const list of LISTS) d[list] = raw[list]
+  for (const list of LISTS) d[list] = (Array.isArray(raw[list]) ? raw[list] : [])
     .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
     .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
   if (Number.isFinite(raw.corte)) d.corte = raw.corte;
@@ -127,9 +142,26 @@ function put(list, values) {
   if (old) Object.assign(old, item); else data[list].push(item);
 }
 
-let tab = "mes", page = "", month = today().slice(0, 7), year = month.slice(0, 4);
+let tab = "mes", page = "", closed = new Set(), month = today().slice(0, 7), year = month.slice(0, 4);
 
-const accounts = () => [...data.cuentas].sort((a, b) => a.titulo.localeCompare(b.titulo, "es", { numeric:true }));
+const byName = (a, b) => a.titulo.localeCompare(b.titulo, "es", { numeric:true });
+const accounts = () => [...data.cuentas].sort(byName);
+/* Carpetas con sus cuentas; las de una carpeta borrada quedan en "Sin carpeta". */
+function groups(list) {
+  const out = [...data.carpetas].sort(byName).map(f => ({ id: f.id, titulo: f.titulo, items: list.filter(c => c.carpeta === f.id) }));
+  const loose = list.filter(c => !data.carpetas.some(f => f.id === c.carpeta));
+  if (loose.length) out.push({ id:"", titulo: out.length ? "Sin carpeta" : "", items: loose });
+  return out;
+}
+/* ¿La cuenta corresponde a ese mes? Lo ya anotado siempre se muestra. */
+function applies(c, m) {
+  if (data.pagos.some(p => p.cat === c.id && p.mes === m)) return true;
+  if (!c.desde) return true;
+  const gap = (Number(m.slice(0, 4)) - Number(c.desde.slice(0, 4))) * 12 + Number(m.slice(5)) - Number(c.desde.slice(5));
+  const every = Number(c.cada ?? 1);
+  return gap >= 0 && (every ? gap % every === 0 : gap === 0);
+}
+const notice = c => c.aviso === undefined || c.aviso === "" ? 7 : Number(c.aviso);
 const payId = (cat, m) => cat + "m" + m.replace("-", "");
 const payment = (cat, m) => data.pagos.find(p => p.id === payId(cat, m));
 const total = list => list.reduce((t, p) => t + (Number(p?.monto) || 0), 0);
@@ -141,25 +173,55 @@ function dueDate(c, m) {
   const last = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
   return m + "-" + String(Math.min(day, last)).padStart(2, "0");
 }
-/* paid: pagada; late: vencida; due: con monto o por vencer en 7 días. */
+/* paid: pagada; late: vencida; due: con monto o dentro del plazo de aviso. */
 function status(c, m) {
   const p = payment(c.id, m), date = dueDate(c, m);
   if (p?.pagado === "si") return "paid";
   if (date && date < today()) return "late";
-  if (p || (date && date <= addDays(today(), 7))) return "due";
+  if (p || (date && notice(c) >= 0 && date <= addDays(today(), notice(c)))) return "due";
   return "";
 }
 
-/* Avisos del mes anterior, de este y del que viene. */
+/* Vencidas y por vencer, desde el mes anterior hasta dos meses adelante. */
 function alerts() {
   const now = today().slice(0, 7), out = [];
-  for (const m of [addMonths(now, -1), now, addMonths(now, 1)]) for (const c of accounts()) {
-    const p = payment(c.id, m), date = dueDate(c, m);
-    /* Sin monto anotado solo se avisa lo que vence desde que existe algún registro de la cuenta. */
-    if (p?.pagado === "si" || !date || date > addDays(today(), 7)) continue;
-    if (!p && date < today() && !data.pagos.some(x => x.cat === c.id && x.mes < m)) continue;
+  for (const k of [-1, 0, 1, 2]) for (const c of accounts()) {
+    const m = addMonths(now, k), p = payment(c.id, m), date = dueDate(c, m);
+    if (p?.pagado === "si" || !date || !applies(c, m) || notice(c) < 0 || date > addDays(today(), notice(c))) continue;
+    /* Sin monto anotado no se reclaman meses de antes de usar la cuenta. */
+    if (!p && date < today() && !c.desde && !data.pagos.some(x => x.cat === c.id && x.mes < m)) continue;
     out.push({ c, m, p, date });
   }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+const days = date => Math.round((new Date(date + "T12:00") - new Date(today() + "T12:00")) / 86400000);
+function left(date) {
+  const n = days(date);
+  return n < -1 ? `venció hace ${-n} días` : n === -1 ? "venció ayer" : n === 0 ? "vence hoy" : n === 1 ? "vence mañana" : `faltan ${n} días`;
+}
+function banner() {
+  const update = window.Android && (window.Android.apk?.() || 1) < APK
+    ? `<div class="card alert" style="--c:var(--acc)"><div class="grow"><b>Hay una versión nueva de la app</b><span class="sub">Descárgala e instálala encima. No se pierde nada.</span></div><a class="btn" style="text-decoration:none" href="${APK_URL}">Actualizar</a></div>` : "";
+  return update + alerts().map(a => `<div class="card alert" style="--c:${a.date < today() ? "var(--bad)" : "var(--warn)"}"><button class="grow" data-act="pay" data-id="${a.c.id}" data-month="${a.m}">
+    <b>⏰ ${esc(a.c.titulo)}: ${left(a.date)}</b><span class="sub">${dayText(a.date)}${a.p?.monto ? " · " + money(a.p.monto) : ""}</span></button></div>`).join("");
+}
+const otherSpace = () => SPACE === "empresa" ? "personal" : "empresa";
+/* Avisos de los próximos 12 meses para que Android los muestre con la app cerrada. */
+function reminders() {
+  const out = [], mine = data, now = today().slice(0, 7);
+  let other = null;
+  try { other = clean(JSON.parse(read("mis-cuentas-v1" + SPACES[otherSpace()].suffix))); } catch (e) {}
+  for (const [space, d] of [[SPACE, mine], [otherSpace(), other]]) {
+    if (!d) continue;
+    data = d;
+    for (let k = -1; k <= 12; k++) for (const c of d.cuentas) {
+      const m = addMonths(now, k), date = dueDate(c, m);
+      if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
+      if (date < today() && !c.desde && !payment(c.id, m)) continue;
+      out.push({ t: (d.title || SPACES[space].name) + " · " + c.titulo, due: date, from: addDays(date, -notice(c)) });
+    }
+  }
+  data = mine;
   return out;
 }
 
@@ -177,18 +239,20 @@ const views = {
     const list = monthPayments(month);
     const paid = total(list.filter(p => p.pagado === "si"));
     const before = total(monthPayments(addMonths(month, -1)));
-    const soon = month === today().slice(0, 7) ? alerts().filter(a => a.m !== month) : [];
-    return `<div class="pick"><button class="btn alt" data-act="month" data-id="-1" aria-label="Mes anterior">‹</button><b>${monthName(month)}</b>
+    return banner() + `<div class="pick"><button class="btn alt" data-act="month" data-id="-1" aria-label="Mes anterior">‹</button><b>${monthName(month)}</b>
       <button class="btn alt" data-act="month" data-id="1" aria-label="Mes siguiente">›</button></div>
       <div class="tiles"><div><b>${money(total(list))}</b>Total del mes</div><div><b>${money(total(list) - paid)}</b>Por pagar</div><div><b>${before ? money(before) : "—"}</b>Mes anterior</div></div>`
-      + accounts().map(c => {
-        const p = payment(c.id, month), s = status(c, month), date = dueDate(c, month);
-        const info = s === "paid" ? "Pagada" + (p.fecha ? " el " + dayText(p.fecha) : "")
-          : [date && (s === "late" ? "Venció el " : "Vence el ") + dayText(date), !p?.monto && "toca para anotar el monto"].filter(Boolean).join(" · ");
-        return row(c, month, p, esc([info, p?.nota].filter(Boolean).join(" · ")), TONE[s]);
+      + groups(accounts().filter(c => applies(c, month))).map(g => {
+        const open = !closed.has(g.id);
+        const head = g.titulo ? `<button class="folder" data-act="fold" data-id="${g.id}"><span>${open ? "▾" : "▸"} 📁 ${esc(g.titulo)}</span><b>${money(total(g.items.map(c => payment(c.id, month))))}</b></button>` : "";
+        return head + (open ? g.items.map(c => {
+          const p = payment(c.id, month), s = status(c, month), date = dueDate(c, month);
+          const info = s === "paid" ? "Pagada" + (p.fecha ? " el " + dayText(p.fecha) : "")
+            : [date && (s === "late" ? "Venció el " : "Vence el ") + dayText(date), !p?.monto && "toca para anotar el monto"].filter(Boolean).join(" · ");
+          return row(c, month, p, esc([info, p?.doc && "N° " + p.doc, p?.nota].filter(Boolean).join(" · ")), TONE[s]);
+        }).join("") || (g.id ? `<div class="empty">Sin cuentas este mes.</div>` : "") : "");
       }).join("")
-      + `<button class="btn alt wide" data-act="account" data-id="">+ Agregar cuenta</button>`
-      + (soon.length ? "<h2>Otros meses</h2>" + soon.map(a => row(a.c, a.m, a.p, `${a.date < today() ? "Venció" : "Vence"} el ${dayText(a.date)}`, TONE[status(a.c, a.m)])).join("") : "");
+      + `<div class="row two"><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button><button class="btn alt" data-act="account" data-id="">+ Cuenta</button></div>`;
   },
   anio() {
     const months = Array.from({ length:12 }, (_, i) => year + "-" + String(i + 1).padStart(2, "0"));
@@ -201,18 +265,20 @@ const views = {
         <div><b>${money(Math.max(...totals))}</b>Mes más alto</div></div>
       <div class="bars">${months.map((m, i) => `<div title="${money(totals[i])}"><i style="height:${totals[i] / max * 100}%"></i>${monthName(m, { month:"narrow" }).toUpperCase()}</div>`).join("")}</div>
       <h2>Tabla (desliza hacia el lado)</h2><div class="scroll"><table><thead><tr><th>Cuenta</th>${months.map(m => `<th>${monthName(m, { month:"short" })}</th>`).join("")}<th>Total</th></tr></thead><tbody>`
-      + accounts().map(c => `<tr><td>${esc(c.titulo)}</td>${months.map(m => {
+      + groups(accounts()).map(g => (g.titulo ? `<tr class="group"><td>📁 ${esc(g.titulo)}</td>${months.map(m => `<td>${money(total(g.items.map(c => payment(c.id, m))))}</td>`).join("")}<td>${money(total(g.items.flatMap(c => months.map(m => payment(c.id, m)))))}</td></tr>` : "")
+      + g.items.map(c => `<tr><td>${esc(c.titulo)}</td>${months.map(m => {
           const p = payment(c.id, m);
-          return `<td><button class="${p ? status(c, m) : ""}" data-act="pay" data-id="${c.id}" data-month="${m}" aria-label="${esc(c.titulo)} ${monthName(m)}">${p?.monto ? money(p.monto) : p?.pagado === "si" ? "✓" : "·"}</button></td>`;
-        }).join("")}<td><b>${money(total(months.map(m => payment(c.id, m))))}</b></td></tr>`).join("")
+          return `<td><button class="${p ? status(c, m) : ""}" data-act="pay" data-id="${c.id}" data-month="${m}" aria-label="${esc(c.titulo)} ${monthName(m)}">${p?.monto ? money(p.monto) : p?.pagado === "si" ? "✓" : applies(c, m) ? "·" : "–"}</button></td>`;
+        }).join("")}<td><b>${money(total(months.map(m => payment(c.id, m))))}</b></td></tr>`).join("")).join("")
       + `</tbody><tfoot><tr><td>Total</td>${totals.map(t => `<td>${money(t)}</td>`).join("")}<td>${money(total(totals.map(monto => ({ monto }))))}</td></tr></tfoot></table></div>
       <p class="sub">Verde: pagada. Naranja: por pagar. Rojo: vencida.</p>`;
   },
   mas() {
     const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
-    if (page === "cuentas") return back + "<h2>Cuentas</h2>"
-      + accounts().map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b><span class="sub">${c.dia ? "Vence el día " + esc(c.dia) : "Sin día de vencimiento"}</span></button></div>`).join("")
-      + `<button class="btn wide" data-act="account" data-id="">+ Agregar cuenta</button>`;
+    if (page === "cuentas") return back + "<h2>Carpetas y cuentas</h2>"
+      + groups(accounts()).map(g => (g.id ? `<button class="folder" data-act="folder" data-id="${g.id}"><span>📁 ${esc(g.titulo)}</span><span>Editar ›</span></button>` : g.titulo ? "<h2>Sin carpeta</h2>" : "")
+        + g.items.map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b><span class="sub">${c.dia ? "Vence el día " + esc(c.dia) + " · " + EVERY.find(e => e[0] === (c.cada || "1"))?.[1].toLowerCase() : "Sin vencimiento"}</span></button></div>`).join("")).join("")
+      + `<div class="row two"><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button><button class="btn" data-act="account" data-id="">+ Cuenta</button></div>`;
     if (page === "sync") return back + "<h2>PC y celular</h2>"
       + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
           <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
@@ -224,9 +290,10 @@ const views = {
         <button data-act="import">Restaurar desde un archivo</button></div>`;
     if (page === "apariencia") return back + "<h2>Apariencia</h2>"
       + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
+        <label>Nombre de este espacio<input data-set="title" value="${esc(data.title)}" placeholder="${SPACES[SPACE].name}"></label>
+        <label><input type="checkbox" data-only ${read("mis-cuentas-solo") ? "checked" : ""}>En este aparato mostrar solo este espacio</label>`;
     const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<div class="menu">${item("page","cuentas","Cuentas", data.cuentas.length)}${item("csv","","Exportar el año a Excel", year)}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
+    return `<div class="menu">${item("page","cuentas","Carpetas y cuentas", data.cuentas.length)}${item("csv","","Exportar el año a Excel", year)}${item("detail","","Exportar pagos a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
       <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
   }
 };
@@ -234,12 +301,20 @@ const views = {
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
   document.documentElement.dataset.theme = data.theme === "auto" ? (dark.matches ? "dark" : "light") : data.theme;
-  window.Android?.bar?.("#2563eb");
+  const color = SPACES[SPACE].color;
+  document.documentElement.style.setProperty("--acc", color);
+  window.Android?.bar?.(color);
 }
 function render() {
   $("#view").innerHTML = views[tab]();
   $("#nav").innerHTML = [["mes","Mes"],["anio","Año"],["mas","Más"]].map(([id, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("");
   $("#title").textContent = data.title || "Mis Cuentas";
+  $("#spaces").innerHTML = read("mis-cuentas-solo") ? "" : Object.entries(SPACES).map(([id, sp]) => {
+    let name = id === SPACE ? data.title : "";
+    if (id !== SPACE) try { name = JSON.parse(read("mis-cuentas-v1" + sp.suffix)).title; } catch (e) {}
+    return `<button class="${id === SPACE ? "on" : ""}" data-act="space" data-id="${id}">${esc(name || sp.name)}</button>`;
+  }).join("");
+  window.Android?.reminders?.(JSON.stringify(reminders()));
   const late = alerts().filter(a => a.date < today()).length;
   $("#subtitle").textContent = !storageOk ? "⚠️ No se puede guardar en este navegador"
     : late ? (late === 1 ? "1 cuenta vencida" : late + " cuentas vencidas")
@@ -248,7 +323,7 @@ function render() {
 }
 
 /* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
-const SYNC_KEY = "mis-cuentas-sync";
+const SYNC_KEY = "mis-cuentas-sync" + SPACES[SPACE].suffix;
 let sync = null, syncState = "", busy = false, again = false, timer = 0;
 try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
 
@@ -323,7 +398,7 @@ async function syncOnce() {
 
     /* Con un formulario abierto no se cambian los datos: se intenta después. */
     if (dlg.open || !sync) return false;
-    const merged = merge(data, remote || { borrados:{}, cuentas:[], pagos:[] });
+    const merged = merge(data, remote || { borrados:{}, carpetas:[], cuentas:[], pagos:[] });
     const changed = print(merged) !== print(data);
     Object.assign(data, merged);
     if (changed) { persist(); refresh(); }
@@ -390,6 +465,7 @@ function disconnect() {
 /* ---------- Formularios ---------- */
 const dlg = $("#dlg");
 const field = (name, label, value, attrs = "") => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+const choose = (name, label, options, value) => `<label>${label}<select name="${name}">${options.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
 
 function ask(title, body, ok, onOk, onDelete) {
   dlg.innerHTML = `<form novalidate><div class="bar"><button type="button" class="btn alt" id="cancel">Cerrar</button><h2>${esc(title)}</h2>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div>
@@ -417,13 +493,15 @@ function editPayment(cat, m) {
     field("monto", "Monto ($)", p?.monto || "", `inputmode="numeric" autocomplete="off"`)
     + `<label><input type="checkbox" name="pagado" ${p?.pagado === "si" ? "checked" : ""}>Ya está pagada</label>`
     + field("fecha", "Fecha de pago (si está pagada)", p?.fecha || "", `type="date"`)
+    + field("doc", "N° de factura o boleta (opcional)", p?.doc || "")
+    + choose("forma", "Forma de pago", ["","Transferencia","Efectivo","Tarjeta","Cheque","Automático"].map(v => [v, v || "Sin indicar"]), p?.forma || "")
     + field("nota", "Nota (opcional)", p?.nota || ""),
     "Guardar", v => {
       const value = amount(v.monto);
       if (value === null) return "Escribe el monto solo con números.";
       const paid = v.pagado === "on";
-      if (!value && !paid && !v.nota.trim()) return "Falta el monto.";
-      put("pagos", { id, cat, mes: m, monto: value, pagado: paid ? "si" : "", fecha: paid ? v.fecha || today() : "", nota: v.nota.trim() });
+      if (!value && !paid && !v.nota.trim() && !v.doc.trim()) return "Falta el monto.";
+      put("pagos", { id, cat, mes: m, monto: value, pagado: paid ? "si" : "", fecha: paid ? v.fecha || today() : "", nota: v.nota.trim(), doc: v.doc.trim(), forma: v.forma });
     }, p ? () => remove("pagos", id) : null);
 }
 /* Botón Pagar: sin monto anotado abre el formulario con la casilla marcada. */
@@ -435,26 +513,53 @@ function toggle(cat, m) {
   dlg.querySelector("[name=pagado]").checked = true;
 }
 function editAccount(id) {
-  const c = data.cuentas.find(x => x.id === id);
+  const c = data.cuentas.find(x => x.id === id), now = today().slice(0, 7);
   ask(c ? "Editar cuenta" : "Agregar cuenta",
     field("titulo", "Nombre (ej.: Gas, Internet, Arriendo)", c?.titulo || "")
+    + choose("carpeta", "Carpeta", [["","Sin carpeta"], ...[...data.carpetas].sort(byName).map(f => [f.id, f.titulo])], c?.carpeta || "")
     + field("dia", "Día del mes en que vence (opcional)", c?.dia || "", `inputmode="numeric"`)
+    + choose("cada", "Se repite", EVERY, c?.cada || "1")
+    + field("desde", "Desde qué mes", c ? c.desde || "" : month, `type="month"`)
+    + choose("aviso", "Recordatorio", NOTICE, c?.aviso || "7")
     + (c ? `<p class="sub">Al borrarla se quitan sus montos de las tablas.</p>` : ""),
     "Guardar", v => {
-      const titulo = v.titulo.trim(), dia = v.dia.trim();
+      const titulo = v.titulo.trim(), dia = v.dia.trim(), desde = v.desde.trim();
       if (!titulo) return "Falta el nombre.";
       if (dia && !/^([1-9]|[12]\d|3[01])$/.test(dia)) return "El día debe ser un número del 1 al 31.";
-      put("cuentas", { id: c?.id || uid(), titulo, dia });
+      if (desde && !/^\d{4}-(0[1-9]|1[0-2])$/.test(desde)) return "El mes debe escribirse así: " + now;
+      if (!desde && v.cada !== "1") return "Indica desde qué mes se repite.";
+      put("cuentas", { id: c?.id || uid(), titulo, dia, carpeta: v.carpeta, cada: v.cada, desde, aviso: v.aviso });
     }, c ? () => remove("cuentas", c.id) : null);
+}
+function editFolder(id) {
+  const f = data.carpetas.find(x => x.id === id);
+  ask(f ? "Editar carpeta" : "Agregar carpeta", field("titulo", "Nombre (ej.: Casa, Taller, Camiones)", f?.titulo || "")
+    + (f ? `<p class="sub">Al borrarla, sus cuentas no se borran: quedan en "Sin carpeta".</p>` : ""),
+    "Guardar", v => {
+      const titulo = v.titulo.trim();
+      if (!titulo) return "Falta el nombre.";
+      put("carpetas", { id: f?.id || uid(), titulo });
+    }, f ? () => remove("carpetas", f.id) : null);
 }
 
 /* CSV con ; (Excel en español), igual que la planilla: cuentas por mes. */
+function sheet(rows) {
+  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  return "\ufeff" + rows.map(row => row.map(cell).join(";")).join("\r\n");
+}
+const folderName = c => data.carpetas.find(f => f.id === c.carpeta)?.titulo || "";
 function csv(y) {
   const months = Array.from({ length:12 }, (_, i) => y + "-" + String(i + 1).padStart(2, "0"));
-  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const line = values => values.map(cell).join(";");
-  return "\ufeff" + [line(["Categoria", ...months.map(m => monthName(m, { month:"long" }))]),
-    ...accounts().map(c => line([c.titulo, ...months.map(m => payment(c.id, m)?.monto || "")]))].join("\r\n");
+  return sheet([["Carpeta", "Categoria", ...months.map(m => monthName(m, { month:"long" }))],
+    ...groups(accounts()).flatMap(g => g.items).map(c => [folderName(c), c.titulo, ...months.map(m => payment(c.id, m)?.monto || "")])]);
+}
+/* Una fila por pago: sirve para la contabilidad. */
+function detail(y) {
+  return sheet([["Mes","Carpeta","Cuenta","Monto","Pagada","Fecha de pago","Forma de pago","N° documento","Nota"],
+    ...[...data.pagos].filter(p => p.mes?.startsWith(y)).sort((a, b) => a.mes.localeCompare(b.mes)).flatMap(p => {
+      const c = data.cuentas.find(x => x.id === p.cat);
+      return c ? [[p.mes, folderName(c), c.titulo, p.monto, p.pagado === "si" ? "Sí" : "No", p.fecha, p.forma, p.doc, p.nota]] : [];
+    })]);
 }
 
 async function download(filename, text, type) {
@@ -495,6 +600,11 @@ const actions = {
   pay: (id, el) => editPayment(id, el.dataset.month),
   toggle: (id, el) => toggle(id, el.dataset.month),
   account: editAccount,
+  folder: editFolder,
+  fold: id => { closed.has(id) ? closed.delete(id) : closed.add(id); },
+  space: id => { if (id !== SPACE) { localStorage.setItem("mis-cuentas-espacio", id); location.reload(); } },
+  detail: () => download("pagos-" + year + ".csv", detail(year), "text/csv"),
+  test: () => { window.Android.reminders(JSON.stringify(reminders())); window.Android.testReminder(); },
   csv: () => download("cuentas-" + year + ".csv", csv(year), "text/csv"),
   export: async () => {
     if (sync) {
@@ -526,7 +636,7 @@ const actions = {
   },
   import: () => $("#file").click(),
   syncOn: () => ask("Conectar sincronización",
-    field("repo", "Repositorio privado", "GESkritch/cuentas-datos")
+    field("repo", "Repositorio privado", SPACES[SPACE].repo)
     + field("token", "Código de acceso de GitHub", "", `type="password"`)
     + field("pass", "Tu clave de cifrado (mínimo 8 letras, igual en todos tus aparatos)", "", `type="password"`)
     + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
@@ -542,6 +652,10 @@ document.addEventListener("click", e => {
   if (!dlg.open) render();
 });
 document.addEventListener("change", e => {
+  if (e.target.dataset.only !== undefined) {
+    if (e.target.checked) localStorage.setItem("mis-cuentas-solo", "1"); else localStorage.removeItem("mis-cuentas-solo");
+    return render();
+  }
   const key = e.target.dataset.set;
   if (!key) return;
   data[key] = e.target.value.trim();

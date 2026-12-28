@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -34,6 +35,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 3);
+        }
+        Reminders.schedule(this);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -88,6 +94,19 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /* Sirve para que la página sepa si hace falta instalar una APK nueva. */
+        @JavascriptInterface
+        public int apk() { return 2; }
+
+        /* Lista de vencimientos que la alarma diaria revisa. */
+        @JavascriptInterface
+        public void reminders(String json) {
+            Reminders.prefs(MainActivity.this).edit().putString("avisos", json).apply();
+        }
+
+        @JavascriptInterface
+        public void testReminder() { Reminders.show(MainActivity.this, true); }
+
         /* La barra superior sigue el color elegido en la app. */
         @JavascriptInterface
         public void bar(String color) {

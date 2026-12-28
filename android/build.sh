@@ -12,8 +12,8 @@ rm -rf build && mkdir -p build/res/drawable build/classes build/dex
 cp ../assets/icon-192.png build/res/drawable/icon.png
 "$BT/aapt2.exe" compile --dir build/res -o build/res.zip
 "$BT/aapt2.exe" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml \
-  --min-sdk-version 26 --target-sdk-version 35 build/res.zip
-javac -Xlint:-options -encoding UTF-8 --release 11 -classpath "$JAR" -d build/classes src/cl/cuentas/app/MainActivity.java
+  --min-sdk-version 26 --target-sdk-version 35 --java build/gen build/res.zip
+javac -Xlint:-options -encoding UTF-8 --release 11 -classpath "$JAR" -d build/classes src/cl/cuentas/app/*.java build/gen/cl/cuentas/app/R.java
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 jar uf build/base.apk -C build/dex classes.dex
 "$BT/zipalign.exe" -f 4 build/base.apk build/aligned.apk

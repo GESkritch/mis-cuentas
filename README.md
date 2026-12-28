@@ -8,7 +8,7 @@ Control de las cuentas del mes (agua, luz y las que agregues), en el PC y en And
 - **APK:** en [Releases](https://github.com/GESkritch/mis-cuentas/releases)
 
 ## Funciones
-Espacios separados para lo personal y la empresa, carpetas, monto y estado de cada cuenta por mes, recordatorios configurables (en la app y, con la APK, notificación diaria cerca de las 9), tabla y gráfico del año, exportación a Excel (CSV), respaldo y modo oscuro.
+Carpetas, monto y estado de cada cuenta por mes, recordatorios configurables (en la app y, con la APK, notificación diaria cerca de las 9), tabla y gráfico del año, exportación a Excel (CSV), respaldo y modo oscuro.
 
 ## Datos y seguridad
 Los datos quedan en cada aparato, sin cifrar. La sincronización es opcional: sube una copia cifrada (AES-GCM) a un repositorio privado de GitHub con un código de acceso limitado a ese repositorio. Este repositorio no contiene datos, claves ni la firma de la APK.
@@ -23,6 +23,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 `bash android/build.sh` requiere Java 17 y el SDK de Android (build-tools 35.0.0, android-35) en `~/android-tools`. Para actualizar la app ya instalada se necesitan `android/firma.jks` y `android/firma.pass`, que se guardan aparte en privado.
 
 ## Versiones
+- **2.1:** una sola aplicación (sin pestañas Personal y Empresa) y sin botón de actualizar.
 - **2.0:** dos espacios separados (personal y empresa), carpetas, repetición y recordatorios por cuenta, avisos en el celular, N° de factura y forma de pago.
 - **1.1:** el nombre de arriba también se comparte entre aparatos.
 - **1.0:** primera versión.

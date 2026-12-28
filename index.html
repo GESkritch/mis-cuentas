@@ -30,8 +30,6 @@ h2{font-size:.95rem;margin:22px 0 10px}
 .btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--line)}
 .btn.del{background:var(--bad)}
 .wide{width:100%}
-#spaces{display:flex;gap:6px;margin-top:8px}#spaces button{flex:1;min-width:0;border:1px solid #fff8;background:none;color:#fff;border-radius:20px;padding:6px;font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#spaces button.on{background:#fff;color:#111;font-weight:700}
 .folder{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;color:var(--tx);font:inherit;font-weight:700;padding:14px 4px 8px;cursor:pointer;text-align:left}
 .two>*{flex:1}.alert{background:color-mix(in srgb,var(--c) 14%,var(--card))}
 tr.group td{font-weight:700;padding:10px 8px;background:var(--bg)}
@@ -61,29 +59,22 @@ dialog::backdrop{background:#0008}
 </style>
 </head>
 <body>
-<header><h1 id="title">Mis Cuentas</h1><p id="subtitle"></p><div id="spaces"></div></header>
+<header><h1 id="title">Mis Cuentas</h1><p id="subtitle"></p></header>
 <main id="view"></main>
 <nav id="nav"></nav>
 <dialog id="dlg"></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <script>
 "use strict";
-/* Dos espacios separados: cada uno con sus datos, su repositorio y su clave. */
 const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-const SPACE = read("mis-cuentas-espacio") === "empresa" ? "empresa" : "personal";
-const SPACES = { personal:{ name:"Personal", suffix:"", repo:"GESkritch/cuentas-datos", color:"#2563eb" },
-  empresa:{ name:"Empresa", suffix:"-empresa", repo:"GESkritch/cuentas-empresa-datos", color:"#0f766e" } };
-const KEY = "mis-cuentas-v1" + SPACES[SPACE].suffix;
-const VERSION = "2.0";
-/* Versión de la parte Android: subirla junto con la de MainActivity cuando haya que instalar otra APK. */
-const APK = 2;
-const APK_URL = "https://github.com/GESkritch/mis-cuentas/releases/latest/download/MisCuentas.apk";
+const KEY = "mis-cuentas-v1";
+const VERSION = "2.1";
 const LISTS = ["carpetas", "cuentas", "pagos"];
 const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
 const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
 /* Las cuentas iniciales tienen id fijo para que no se dupliquen entre aparatos. */
 const blank = () => ({ title:"", titleMod:0, theme:"auto", lastBackup:"", corte:0, borrados:{}, carpetas:[], pagos:[],
-  cuentas: SPACE === "empresa" ? [] : [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
+  cuentas: [{ id:"agua", titulo:"Agua", dia:"", mod:"0" }, { id:"luz", titulo:"Luz", dia:"", mod:"0" }] });
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -200,28 +191,18 @@ function left(date) {
   return n < -1 ? `venció hace ${-n} días` : n === -1 ? "venció ayer" : n === 0 ? "vence hoy" : n === 1 ? "vence mañana" : `faltan ${n} días`;
 }
 function banner() {
-  const update = window.Android && (window.Android.apk?.() || 1) < APK
-    ? `<div class="card alert" style="--c:var(--acc)"><div class="grow"><b>Hay una versión nueva de la app</b><span class="sub">Descárgala e instálala encima. No se pierde nada.</span></div><a class="btn" style="text-decoration:none" href="${APK_URL}">Actualizar</a></div>` : "";
-  return update + alerts().map(a => `<div class="card alert" style="--c:${a.date < today() ? "var(--bad)" : "var(--warn)"}"><button class="grow" data-act="pay" data-id="${a.c.id}" data-month="${a.m}">
+  return alerts().map(a => `<div class="card alert" style="--c:${a.date < today() ? "var(--bad)" : "var(--warn)"}"><button class="grow" data-act="pay" data-id="${a.c.id}" data-month="${a.m}">
     <b>⏰ ${esc(a.c.titulo)}: ${left(a.date)}</b><span class="sub">${dayText(a.date)}${a.p?.monto ? " · " + money(a.p.monto) : ""}</span></button></div>`).join("");
 }
-const otherSpace = () => SPACE === "empresa" ? "personal" : "empresa";
 /* Avisos de los próximos 12 meses para que Android los muestre con la app cerrada. */
 function reminders() {
-  const out = [], mine = data, now = today().slice(0, 7);
-  let other = null;
-  try { other = clean(JSON.parse(read("mis-cuentas-v1" + SPACES[otherSpace()].suffix))); } catch (e) {}
-  for (const [space, d] of [[SPACE, mine], [otherSpace(), other]]) {
-    if (!d) continue;
-    data = d;
-    for (let k = -1; k <= 12; k++) for (const c of d.cuentas) {
-      const m = addMonths(now, k), date = dueDate(c, m);
-      if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
-      if (date < today() && !c.desde && !payment(c.id, m)) continue;
-      out.push({ t: (d.title || SPACES[space].name) + " · " + c.titulo, due: date, from: addDays(date, -notice(c)) });
-    }
+  const out = [], now = today().slice(0, 7);
+  for (let k = -1; k <= 12; k++) for (const c of data.cuentas) {
+    const m = addMonths(now, k), date = dueDate(c, m);
+    if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
+    if (date < today() && !c.desde && !payment(c.id, m)) continue;
+    out.push({ t: c.titulo, due: date, from: addDays(date, -notice(c)) });
   }
-  data = mine;
   return out;
 }
 
@@ -290,8 +271,7 @@ const views = {
         <button data-act="import">Restaurar desde un archivo</button></div>`;
     if (page === "apariencia") return back + "<h2>Apariencia</h2>"
       + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Nombre de este espacio<input data-set="title" value="${esc(data.title)}" placeholder="${SPACES[SPACE].name}"></label>
-        <label><input type="checkbox" data-only ${read("mis-cuentas-solo") ? "checked" : ""}>En este aparato mostrar solo este espacio</label>`;
+        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
     const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
     return `<div class="menu">${item("page","cuentas","Carpetas y cuentas", data.cuentas.length)}${item("csv","","Exportar el año a Excel", year)}${item("detail","","Exportar pagos a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
       <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
@@ -301,19 +281,12 @@ const views = {
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
   document.documentElement.dataset.theme = data.theme === "auto" ? (dark.matches ? "dark" : "light") : data.theme;
-  const color = SPACES[SPACE].color;
-  document.documentElement.style.setProperty("--acc", color);
-  window.Android?.bar?.(color);
+  window.Android?.bar?.("#2563eb");
 }
 function render() {
   $("#view").innerHTML = views[tab]();
   $("#nav").innerHTML = [["mes","Mes"],["anio","Año"],["mas","Más"]].map(([id, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}">${label}</button>`).join("");
   $("#title").textContent = data.title || "Mis Cuentas";
-  $("#spaces").innerHTML = read("mis-cuentas-solo") ? "" : Object.entries(SPACES).map(([id, sp]) => {
-    let name = id === SPACE ? data.title : "";
-    if (id !== SPACE) try { name = JSON.parse(read("mis-cuentas-v1" + sp.suffix)).title; } catch (e) {}
-    return `<button class="${id === SPACE ? "on" : ""}" data-act="space" data-id="${id}">${esc(name || sp.name)}</button>`;
-  }).join("");
   window.Android?.reminders?.(JSON.stringify(reminders()));
   const late = alerts().filter(a => a.date < today()).length;
   $("#subtitle").textContent = !storageOk ? "⚠️ No se puede guardar en este navegador"
@@ -323,7 +296,7 @@ function render() {
 }
 
 /* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
-const SYNC_KEY = "mis-cuentas-sync" + SPACES[SPACE].suffix;
+const SYNC_KEY = "mis-cuentas-sync";
 let sync = null, syncState = "", busy = false, again = false, timer = 0;
 try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
 
@@ -602,7 +575,6 @@ const actions = {
   account: editAccount,
   folder: editFolder,
   fold: id => { closed.has(id) ? closed.delete(id) : closed.add(id); },
-  space: id => { if (id !== SPACE) { localStorage.setItem("mis-cuentas-espacio", id); location.reload(); } },
   detail: () => download("pagos-" + year + ".csv", detail(year), "text/csv"),
   test: () => { window.Android.reminders(JSON.stringify(reminders())); window.Android.testReminder(); },
   csv: () => download("cuentas-" + year + ".csv", csv(year), "text/csv"),
@@ -636,7 +608,7 @@ const actions = {
   },
   import: () => $("#file").click(),
   syncOn: () => ask("Conectar sincronización",
-    field("repo", "Repositorio privado", SPACES[SPACE].repo)
+    field("repo", "Repositorio privado", "GESkritch/cuentas-datos")
     + field("token", "Código de acceso de GitHub", "", `type="password"`)
     + field("pass", "Tu clave de cifrado (mínimo 8 letras, igual en todos tus aparatos)", "", `type="password"`)
     + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
@@ -652,10 +624,6 @@ document.addEventListener("click", e => {
   if (!dlg.open) render();
 });
 document.addEventListener("change", e => {
-  if (e.target.dataset.only !== undefined) {
-    if (e.target.checked) localStorage.setItem("mis-cuentas-solo", "1"); else localStorage.removeItem("mis-cuentas-solo");
-    return render();
-  }
   const key = e.target.dataset.set;
   if (!key) return;
   data[key] = e.target.value.trim();
@@ -678,6 +646,26 @@ window.goBack = () => {
   return false;
 };
 
+/* Lo anotado en la antigua pestaña Empresa (2.0) pasa a una carpeta, una sola vez. */
+function joinCompany() {
+  if (!storageOk || read("mis-cuentas-unida")) return;
+  let old = null;
+  try { old = clean(JSON.parse(read("mis-cuentas-v1-empresa"))); } catch (e) {}
+  if (old) {
+    const extra = old.cuentas.filter(c => !["agua","luz"].includes(c.id) || old.pagos.some(p => p.cat === c.id));
+    const ids = new Map(extra.map(c => [c.id, c.id === "agua" || c.id === "luz" ? "emp" + c.id : c.id]));
+    if (extra.length || old.carpetas.length) {
+      if (extra.some(c => !old.carpetas.some(f => f.id === c.carpeta))) put("carpetas", { id:"empresa", titulo: old.title || "Empresa" });
+      for (const f of old.carpetas) put("carpetas", f);
+      for (const c of extra) put("cuentas", { ...c, id: ids.get(c.id), carpeta: old.carpetas.some(f => f.id === c.carpeta) ? c.carpeta : "empresa" });
+      for (const p of old.pagos) if (ids.has(p.cat)) put("pagos", { ...p, id: payId(ids.get(p.cat), p.mes), cat: ids.get(p.cat) });
+      save();
+    }
+  }
+  try { localStorage.setItem("mis-cuentas-unida", "1"); } catch (e) {}
+}
+
+joinCompany();
 render();
 navigator.storage?.persist?.().catch(() => {});
 

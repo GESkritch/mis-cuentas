@@ -94,10 +94,6 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
-        /* Sirve para que la página sepa si hace falta instalar una APK nueva. */
-        @JavascriptInterface
-        public int apk() { return 2; }
-
         /* Lista de vencimientos que la alarma diaria revisa. */
         @JavascriptInterface
         public void reminders(String json) {

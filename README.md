@@ -23,6 +23,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 `bash android/build.sh` requiere Java 17 y el SDK de Android (build-tools 35.0.0, android-35) en `~/android-tools`. Para actualizar la app ya instalada se necesitan `android/firma.jks` y `android/firma.pass`, que se guardan aparte en privado.
 
 ## Versiones
+- **2.5:** mover gastos e ingresos entre carpetas.
 - **2.4:** ingresos y saldo; sección Mensuales; lo agregado en la pantalla principal es solo de ese mes salvo que se elija repetirlo.
 - **2.3:** se pueden añadir otras cuentas (por ejemplo, la de la empresa) y cambiar entre ellas.
 - **2.2:** Excel con formato y varias hojas; proveedor, N° de cliente, enlace de pago y monto fijo por cuenta.

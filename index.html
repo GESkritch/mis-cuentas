@@ -75,7 +75,7 @@ function extraProfiles() {
 const PROFILE = extraProfiles().find(p => p.id === read("mis-cuentas-perfil"))?.id || "";
 const keyOf = (base, id) => base + (id ? "-" + id : "");
 const KEY = keyOf("mis-cuentas-v1", PROFILE);
-const VERSION = "2.4";
+const VERSION = "2.5";
 const LISTS = ["carpetas", "cuentas", "pagos"];
 const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
 const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
@@ -527,6 +527,7 @@ function editPayment(cat, m) {
     + field("doc", "N° de factura o boleta (opcional)", p?.doc || "")
     + choose("forma", "Forma de pago", ["","Transferencia","Efectivo","Tarjeta","Cheque","Automático"].map(v => [v, v || "Sin indicar"]), p?.forma || "")
     + field("nota", "Nota (opcional)", p?.nota || "")
+    + `<p><button type="button" class="btn alt wide" data-act="move" data-id="${c.id}">📁 Mover a otra carpeta</button></p>`
     + `<p><button type="button" class="btn alt wide" data-act="account" data-id="${c.id}">Editar o borrar "${esc(c.titulo)}"</button></p>`,
     "Guardar", v => {
       const value = amount(v.monto);
@@ -581,6 +582,22 @@ function editAccount(id, el) {
       /* Algo de un solo mes con monto queda anotado de inmediato. */
       if (!c && v.cada === "0" && fijo) put("pagos", { id: payId(key, desde), cat: key, mes: desde, monto: fijo, pagado:"", fecha:"", nota:"" });
     }, c ? () => remove("cuentas", c.id) : null);
+}
+function moveTo(id, folder) {
+  put("cuentas", { id, carpeta: folder });
+}
+function chooseFolder(id) {
+  const c = data.cuentas.find(x => x.id === id);
+  if (!c) return;
+  const current = data.carpetas.some(f => f.id === c.carpeta) ? c.carpeta : "";
+  const options = [...[...data.carpetas].sort(byName), { id:"", titulo:"Sin carpeta" }];
+  ask("Mover " + c.titulo, `<div class="menu">${options.map(f => `<button type="button" data-act="moveHere" data-id="${c.id}" data-folder="${f.id}">📁 ${esc(f.titulo)}<span>${f.id === current ? "✓ Aquí está" : "Mover ›"}</span></button>`).join("")}</div>`
+    + field("nueva", "O crea una carpeta nueva", ""), "Crear y mover", v => {
+      const titulo = v.nueva.trim(), folder = uid();
+      if (!titulo) return "Escribe el nombre de la carpeta o elige una de la lista.";
+      put("carpetas", { id: folder, titulo });
+      moveTo(c.id, folder);
+    });
 }
 function editFolder(id) {
   const f = data.carpetas.find(x => x.id === id);
@@ -769,6 +786,8 @@ const actions = {
   toggle: (id, el) => toggle(id, el.dataset.month),
   account: editAccount,
   folder: editFolder,
+  move: chooseFolder,
+  moveHere: (id, el) => { moveTo(id, el.dataset.folder); dlg.close(); save(); },
   fold: id => { closed.has(id) ? closed.delete(id) : closed.add(id); },
   test: () => { window.Android.reminders(JSON.stringify(reminders())); window.Android.testReminder(); },
   use: id => { if (id !== PROFILE) { localStorage.setItem("mis-cuentas-perfil", id); location.reload(); } },

@@ -22,6 +22,7 @@ h2{font-size:.95rem;margin:22px 0 10px}
 .pick{display:flex;align-items:center;gap:8px}.pick b{flex:1;text-align:center}.pick b::first-letter{text-transform:uppercase}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .tiles div{background:var(--card);border-radius:14px;padding:12px 6px;text-align:center;font-size:.75rem;color:var(--mut);min-width:0}
+.tiles.four{grid-template-columns:repeat(2,1fr)}
 .tiles b{display:block;font-size:1.05rem;color:var(--tx);overflow-wrap:anywhere}
 .card{display:flex;gap:10px;align-items:center;background:var(--card);border-left:5px solid var(--c,var(--line));border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0000000f}
 .grow{flex:1;min-width:0;overflow-wrap:anywhere;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
@@ -74,7 +75,7 @@ function extraProfiles() {
 const PROFILE = extraProfiles().find(p => p.id === read("mis-cuentas-perfil"))?.id || "";
 const keyOf = (base, id) => base + (id ? "-" + id : "");
 const KEY = keyOf("mis-cuentas-v1", PROFILE);
-const VERSION = "2.3";
+const VERSION = "2.4";
 const LISTS = ["carpetas", "cuentas", "pagos"];
 const EVERY = [["1","Todos los meses"],["2","Cada 2 meses"],["3","Cada 3 meses"],["6","Cada 6 meses"],["12","Una vez al año"],["0","Solo una vez"]];
 const NOTICE = [["7","7 días antes"],["1","1 día antes"],["3","3 días antes"],["15","15 días antes"],["30","30 días antes"],["0","El mismo día"],["-1","No avisar"]];
@@ -158,6 +159,15 @@ function applies(c, m) {
   const every = Number(c.cada ?? 1);
   return gap >= 0 && (every ? gap % every === 0 : gap === 0);
 }
+/* Sin tipo es un gasto (así quedan las cuentas antiguas). "0" en cada: solo un mes. */
+const isIncome = c => c?.tipo === "ingreso";
+const isFixed = c => (c.cada || "1") !== "0";
+const words = c => isIncome(c)
+  ? { done:"Recibido", act:"Recibir", due:"Se espera el ", late:"Se esperaba el " }
+  : { done:"Pagada", act:"Pagar", due:"Vence el ", late:"Venció el " };
+const ofType = (list, income) => list.filter(c => isIncome(c) === income);
+/* Suma de un mes para los gastos o los ingresos de una lista de cuentas. */
+const sumOf = (list, m) => total(list.map(c => payment(c.id, m)));
 const notice = c => c.aviso === undefined || c.aviso === "" ? 7 : Number(c.aviso);
 const payId = (cat, m) => cat + "m" + m.replace("-", "");
 const payment = (cat, m) => data.pagos.find(p => p.id === payId(cat, m));
@@ -192,13 +202,14 @@ function alerts() {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 const days = date => Math.round((new Date(date + "T12:00") - new Date(today() + "T12:00")) / 86400000);
-function left(date) {
+function left(date, income) {
   const n = days(date);
+  if (income) return n < -1 ? `se esperaba hace ${-n} días` : n === -1 ? "se esperaba ayer" : n === 0 ? "se espera hoy" : n === 1 ? "se espera mañana" : `llega en ${n} días`;
   return n < -1 ? `venció hace ${-n} días` : n === -1 ? "venció ayer" : n === 0 ? "vence hoy" : n === 1 ? "vence mañana" : `faltan ${n} días`;
 }
 function banner() {
   return alerts().map(a => `<div class="card alert" style="--c:${a.date < today() ? "var(--bad)" : "var(--warn)"}"><button class="grow" data-act="pay" data-id="${a.c.id}" data-month="${a.m}">
-    <b>⏰ ${esc(a.c.titulo)}: ${left(a.date)}</b><span class="sub">${dayText(a.date)}${a.p?.monto ? " · " + money(a.p.monto) : ""}</span></button></div>`).join("");
+    <b>⏰ ${esc(a.c.titulo)}: ${left(a.date, isIncome(a.c))}</b><span class="sub">${dayText(a.date)}${a.p?.monto ? " · " + money(a.p.monto) : ""}</span></button></div>`).join("");
 }
 /* Datos guardados de otra cuenta de este aparato. */
 function stored(id) {
@@ -217,7 +228,7 @@ function reminders() {
       const m = addMonths(now, k), date = dueDate(c, m);
       if (!date || notice(c) < 0 || !applies(c, m) || payment(c.id, m)?.pagado === "si") continue;
       if (date < today() && !c.desde && !payment(c.id, m)) continue;
-      out.push({ t: (many ? who.name + " · " : "") + c.titulo, due: date, from: addDays(date, -notice(c)) });
+      out.push({ t: (many ? who.name + " · " : "") + (isIncome(c) ? "Cobrar " : "") + c.titulo, due: date, from: addDays(date, -notice(c)) });
     }
   }
   data = mine;
@@ -225,59 +236,80 @@ function reminders() {
 }
 
 function row(c, m, p, info, tone) {
-  const paid = p?.pagado === "si";
+  const paid = p?.pagado === "si", w = words(c);
   return `<div class="card" style="--c:${tone}"><button class="grow" data-act="pay" data-id="${c.id}" data-month="${m}"><b>${esc(c.titulo)}</b>
     <span class="sub">${info}</span></button><b>${p?.monto ? money(p.monto) : ""}</b>
-    <button class="btn ${paid ? "alt" : ""}" data-act="toggle" data-id="${c.id}" data-month="${m}">${paid ? "✓ Pagada" : "Pagar"}</button></div>`;
+    <button class="btn ${paid ? "alt" : ""}" data-act="toggle" data-id="${c.id}" data-month="${m}">${paid ? "✓ " + w.done : w.act}</button></div>`;
 }
 const TONE = { paid:"var(--ok)", late:"var(--bad)", due:"var(--warn)", "":"var(--line)" };
 const dayText = s => new Date(s + "T12:00").toLocaleDateString("es", { day:"numeric", month:"short" });
 
 const views = {
   mes() {
-    const list = monthPayments(month);
-    const paid = total(list.filter(p => p.pagado === "si"));
-    const before = total(monthPayments(addMonths(month, -1)));
+    const active = accounts().filter(c => applies(c, month));
+    const out = ofType(active, false), inc = ofType(active, true);
+    const spent = sumOf(out, month), got = sumOf(inc, month);
+    const unpaid = total(out.map(c => payment(c.id, month)).filter(p => p && p.pagado !== "si"));
+    const item = c => {
+      const p = payment(c.id, month), s = status(c, month), date = dueDate(c, month), w = words(c);
+      const info = s === "paid" ? w.done + (p.fecha ? " el " + dayText(p.fecha) : "")
+        : [date && (s === "late" ? w.late : w.due) + dayText(date), !p?.monto && "toca para anotar el monto"].filter(Boolean).join(" · ");
+      return row(c, month, p, esc([c.proveedor && (isIncome(c) ? "De " : "A ") + c.proveedor, info, p?.doc && "N° " + p.doc, p?.nota].filter(Boolean).join(" · ")), TONE[s]);
+    };
+    const section = (title, list, income) => {
+      /* Las carpetas todavía sin cuentas se muestran en Gastos. */
+      const folders = groups(list).filter(g => g.items.length || (!income && !data.cuentas.some(c => c.carpeta === g.id)));
+      if (!folders.length) return "";
+      return `<h2>${title}</h2>` + folders.map(g => {
+        const key = (income ? "i" : "g") + g.id, open = !closed.has(key);
+        const head = g.titulo ? `<button class="folder" data-act="fold" data-id="${key}"><span>${open ? "▾" : "▸"} 📁 ${esc(g.titulo)}</span><b>${money(sumOf(g.items, month))}</b></button>` : "";
+        return head + (open ? g.items.map(item).join("") || `<div class="empty">Sin cuentas este mes.</div>` : "");
+      }).join("");
+    };
     return banner() + `<div class="pick"><button class="btn alt" data-act="month" data-id="-1" aria-label="Mes anterior">‹</button><b>${monthName(month)}</b>
       <button class="btn alt" data-act="month" data-id="1" aria-label="Mes siguiente">›</button></div>
-      <div class="tiles"><div><b>${money(total(list))}</b>Total del mes</div><div><b>${money(total(list) - paid)}</b>Por pagar</div><div><b>${before ? money(before) : "—"}</b>Mes anterior</div></div>`
-      + groups(accounts().filter(c => applies(c, month))).map(g => {
-        const open = !closed.has(g.id);
-        const head = g.titulo ? `<button class="folder" data-act="fold" data-id="${g.id}"><span>${open ? "▾" : "▸"} 📁 ${esc(g.titulo)}</span><b>${money(total(g.items.map(c => payment(c.id, month))))}</b></button>` : "";
-        return head + (open ? g.items.map(c => {
-          const p = payment(c.id, month), s = status(c, month), date = dueDate(c, month);
-          const info = s === "paid" ? "Pagada" + (p.fecha ? " el " + dayText(p.fecha) : "")
-            : [date && (s === "late" ? "Venció el " : "Vence el ") + dayText(date), !p?.monto && "toca para anotar el monto"].filter(Boolean).join(" · ");
-          return row(c, month, p, esc([info, p?.doc && "N° " + p.doc, p?.nota].filter(Boolean).join(" · ")), TONE[s]);
-        }).join("") || (g.id ? `<div class="empty">Sin cuentas este mes.</div>` : "") : "");
-      }).join("")
-      + `<div class="row two"><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button><button class="btn alt" data-act="account" data-id="">+ Cuenta</button></div>`;
+      <div class="tiles four"><div><b class="paid">${money(got)}</b>Ingresos</div><div><b>${money(spent)}</b>Gastos</div>
+        <div><b class="${got < spent ? "late" : ""}">${money(got - spent)}</b>Saldo</div><div><b>${money(unpaid)}</b>Por pagar</div></div>`
+      + section("Gastos", out, false) + section("Ingresos", inc, true)
+      + `<div class="row two"><button class="btn alt" data-act="account" data-id="">+ Gasto</button><button class="btn alt" data-act="account" data-id="" data-type="ingreso">+ Ingreso</button><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button></div>`;
   },
   anio() {
     const months = Array.from({ length:12 }, (_, i) => year + "-" + String(i + 1).padStart(2, "0"));
-    const totals = months.map(m => total(monthPayments(m)));
-    const max = Math.max(...totals, 1);
+    const shown = accounts().filter(c => months.some(m => applies(c, m)));
+    const out = ofType(shown, false), inc = ofType(shown, true);
+    const spent = months.map(m => sumOf(out, m)), got = months.map(m => sumOf(inc, m));
+    const all = list => list.reduce((a, b) => a + b, 0);
+    const max = Math.max(...spent, ...got, 1);
+    const line = (label, values, cls = "") => `<tr class="${cls}"><td>${label}</td>${values.map(v => `<td>${money(v)}</td>`).join("")}<td>${money(all(values))}</td></tr>`;
+    const body = (title, list, totals) => !list.length ? "" : `<tr class="group"><td>${title}</td><td colspan="13"></td></tr>`
+      + groups(list).filter(g => g.items.length).map(g => (g.titulo ? line("📁 " + esc(g.titulo), months.map(m => sumOf(g.items, m)), "group") : "")
+        + g.items.map(c => `<tr><td>${esc(c.titulo)}</td>${months.map(m => {
+            const p = payment(c.id, m);
+            return `<td><button class="${p ? status(c, m) : ""}" data-act="pay" data-id="${c.id}" data-month="${m}" aria-label="${esc(c.titulo)} ${monthName(m)}">${p?.monto ? money(p.monto) : p?.pagado === "si" ? "✓" : applies(c, m) ? "·" : "–"}</button></td>`;
+          }).join("")}<td><b>${money(total(months.map(m => payment(c.id, m))))}</b></td></tr>`).join("")).join("")
+      + line("Total " + title.toLowerCase(), totals, "group");
     return `<div class="pick"><button class="btn alt" data-act="year" data-id="-1" aria-label="Año anterior">‹</button><b>${year}</b>
       <button class="btn alt" data-act="year" data-id="1" aria-label="Año siguiente">›</button></div>
-      <div class="tiles"><div><b>${money(total(totals.map(monto => ({ monto }))))}</b>Total del año</div>
-        <div><b>${money(total(totals.map(monto => ({ monto }))) / (totals.filter(Boolean).length || 1))}</b>Promedio mensual</div>
-        <div><b>${money(Math.max(...totals))}</b>Mes más alto</div></div>
-      <div class="bars">${months.map((m, i) => `<div title="${money(totals[i])}"><i style="height:${totals[i] / max * 100}%"></i>${monthName(m, { month:"narrow" }).toUpperCase()}</div>`).join("")}</div>
+      <div class="tiles"><div><b class="paid">${money(all(got))}</b>Ingresos del año</div><div><b>${money(all(spent))}</b>Gastos del año</div>
+        <div><b class="${all(got) < all(spent) ? "late" : ""}">${money(all(got) - all(spent))}</b>Saldo</div></div>
+      <p class="sub">Gastos por mes</p><div class="bars">${months.map((m, i) => `<div title="${money(spent[i])}"><i style="height:${spent[i] / max * 100}%"></i>${monthName(m, { month:"narrow" }).toUpperCase()}</div>`).join("")}</div>
       <h2>Tabla (desliza hacia el lado)</h2><div class="scroll"><table><thead><tr><th>Cuenta</th>${months.map(m => `<th>${monthName(m, { month:"short" })}</th>`).join("")}<th>Total</th></tr></thead><tbody>`
-      + groups(accounts()).map(g => (g.titulo ? `<tr class="group"><td>📁 ${esc(g.titulo)}</td>${months.map(m => `<td>${money(total(g.items.map(c => payment(c.id, m))))}</td>`).join("")}<td>${money(total(g.items.flatMap(c => months.map(m => payment(c.id, m)))))}</td></tr>` : "")
-      + g.items.map(c => `<tr><td>${esc(c.titulo)}</td>${months.map(m => {
-          const p = payment(c.id, m);
-          return `<td><button class="${p ? status(c, m) : ""}" data-act="pay" data-id="${c.id}" data-month="${m}" aria-label="${esc(c.titulo)} ${monthName(m)}">${p?.monto ? money(p.monto) : p?.pagado === "si" ? "✓" : applies(c, m) ? "·" : "–"}</button></td>`;
-        }).join("")}<td><b>${money(total(months.map(m => payment(c.id, m))))}</b></td></tr>`).join("")).join("")
-      + `</tbody><tfoot><tr><td>Total</td>${totals.map(t => `<td>${money(t)}</td>`).join("")}<td>${money(total(totals.map(monto => ({ monto }))))}</td></tr></tfoot></table></div>
-      <p class="sub">Verde: pagada. Naranja: por pagar. Rojo: vencida.</p>`;
+      + body("Gastos", out, spent) + body("Ingresos", inc, got)
+      + `</tbody><tfoot>${line("Saldo", months.map((_, i) => got[i] - spent[i]))}</tfoot></table></div>
+      <p class="sub">Verde: pagada o recibida. Naranja: pendiente. Rojo: atrasada.</p>`;
   },
   mas() {
     const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
-    if (page === "cuentas") return back + "<h2>Carpetas y cuentas</h2>"
-      + groups(accounts()).map(g => (g.id ? `<button class="folder" data-act="folder" data-id="${g.id}"><span>📁 ${esc(g.titulo)}</span><span>Editar ›</span></button>` : g.titulo ? "<h2>Sin carpeta</h2>" : "")
-        + g.items.map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b><span class="sub">${c.dia ? "Vence el día " + esc(c.dia) + " · " + EVERY.find(e => e[0] === (c.cada || "1"))?.[1].toLowerCase() : "Sin vencimiento"}</span></button></div>`).join("")).join("")
-      + `<div class="row two"><button class="btn alt" data-act="folder" data-id="">+ Carpeta</button><button class="btn" data-act="account" data-id="">+ Cuenta</button></div>`;
+    if (page === "mensuales") {
+      const list = (title, items) => `<h2>${title}</h2>` + (items.map(c => `<div class="card"><button class="grow" data-act="account" data-id="${c.id}"><b>${esc(c.titulo)}</b>
+        <span class="sub">${esc([EVERY.find(e => e[0] === (c.cada || "1"))?.[1], c.dia && "día " + c.dia, c.proveedor, data.carpetas.find(f => f.id === c.carpeta)?.titulo].filter(Boolean).join(" · "))}</span></button>${c.fijo ? `<b>${money(c.fijo)}</b>` : ""}</div>`).join("") || `<div class="empty">Nada configurado.</div>`);
+      const fixed = accounts().filter(isFixed);
+      return back + `<p class="sub">Lo que está aquí aparece solo en todos los meses.</p>` + list("Se paga", ofType(fixed, false)) + list("Se recibe", ofType(fixed, true))
+        + `<div class="row two"><button class="btn" data-act="account" data-id="" data-fixed="1">+ Pago mensual</button><button class="btn" data-act="account" data-id="" data-fixed="1" data-type="ingreso">+ Ingreso mensual</button></div>`;
+    }
+    if (page === "carpetas") return back + "<h2>Carpetas</h2>"
+      + ([...data.carpetas].sort(byName).map(f => `<button class="folder" data-act="folder" data-id="${f.id}"><span>📁 ${esc(f.titulo)}</span><span>Editar ›</span></button>`).join("") || `<div class="empty">Sin carpetas.</div>`)
+      + `<div class="row two"><button class="btn" data-act="folder" data-id="">+ Carpeta</button></div>`;
     if (page === "perfiles") return back + "<h2>Cuentas en este aparato</h2><div class=\"menu\">"
       + profiles().map(p => `<button data-act="use" data-id="${p.id}">${esc(p.name)}<span>${p.id === PROFILE ? "✓ En uso" : "Cambiar ›"}</span></button>`).join("")
       + `</div><div class="row two"><button class="btn" data-act="addProfile">+ Añadir otra cuenta</button></div>`
@@ -296,7 +328,7 @@ const views = {
       + `<label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Mis Cuentas"></label>`;
     const item = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<div class="menu">${item("page","perfiles","Cambiar o añadir cuenta", esc(profiles().find(p => p.id === PROFILE).name))}${item("page","cuentas","Carpetas y cuentas", data.cuentas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
+    return `<div class="menu">${item("page","perfiles","Cambiar o añadir cuenta", esc(profiles().find(p => p.id === PROFILE).name))}${item("page","mensuales","Mensuales (pagos e ingresos)", data.cuentas.filter(isFixed).length)}${item("page","carpetas","Carpetas", data.carpetas.length)}${item("excel","","Exportar a Excel", year)}${window.Android?.testReminder ? item("test","","Probar aviso del celular") : ""}${item("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${item("page","respaldo","Respaldo")}${item("page","apariencia","Apariencia")}</div>
       <p class="empty">Mis Cuentas · versión ${VERSION}</p>`;
   }
 };
@@ -485,15 +517,17 @@ function editPayment(cat, m) {
   const c = data.cuentas.find(x => x.id === cat);
   if (!c) return;
   const p = payment(cat, m), id = payId(cat, m);
+  const income = isIncome(c);
   ask(c.titulo + " · " + monthName(m),
     (c.cliente ? `<p class="sub">N° de cliente: <b>${esc(c.cliente)}</b></p>` : "")
     + (/^https:\/\//i.test(c.enlace || "") ? `<p><a class="btn" style="display:inline-block;text-decoration:none" href="${esc(c.enlace)}" ${window.Android ? "" : 'target="_blank" rel="noopener noreferrer"'}>Ir a pagar</a></p>` : "")
     + field("monto", "Monto ($)", p?.monto || c.fijo || "", `inputmode="numeric" autocomplete="off"`)
-    + `<label><input type="checkbox" name="pagado" ${p?.pagado === "si" ? "checked" : ""}>Ya está pagada</label>`
-    + field("fecha", "Fecha de pago (si está pagada)", p?.fecha || "", `type="date"`)
+    + `<label><input type="checkbox" name="pagado" ${p?.pagado === "si" ? "checked" : ""}>${income ? "Ya lo recibí" : "Ya está pagada"}</label>`
+    + field("fecha", income ? "Fecha en que llegó" : "Fecha de pago (si está pagada)", p?.fecha || "", `type="date"`)
     + field("doc", "N° de factura o boleta (opcional)", p?.doc || "")
     + choose("forma", "Forma de pago", ["","Transferencia","Efectivo","Tarjeta","Cheque","Automático"].map(v => [v, v || "Sin indicar"]), p?.forma || "")
-    + field("nota", "Nota (opcional)", p?.nota || ""),
+    + field("nota", "Nota (opcional)", p?.nota || "")
+    + `<p><button type="button" class="btn alt wide" data-act="account" data-id="${c.id}">Editar o borrar "${esc(c.titulo)}"</button></p>`,
     "Guardar", v => {
       const value = amount(v.monto);
       if (value === null) return "Escribe el monto solo con números.";
@@ -510,31 +544,42 @@ function toggle(cat, m) {
   editPayment(cat, m);
   dlg.querySelector("[name=pagado]").checked = true;
 }
-function editAccount(id) {
-  const c = data.cuentas.find(x => x.id === id), now = today().slice(0, 7);
-  ask(c ? "Editar cuenta" : "Agregar cuenta",
-    field("titulo", "Nombre (ej.: Gas, Internet, Arriendo)", c?.titulo || "")
+function editAccount(id, el) {
+  const c = data.cuentas.find(x => x.id === id);
+  /* Lo nuevo de la pantalla principal es solo del mes que se mira; desde Mensuales, de todos. */
+  const viewed = tab === "mes" ? month : today().slice(0, 7);
+  const type = c ? c.tipo || "" : el?.dataset.type || "";
+  const every = c ? c.cada || "1" : el?.dataset.fixed ? "1" : "0";
+  const income = type === "ingreso";
+  ask((c ? "Editar " : "Agregar ") + (income ? "ingreso" : "gasto"),
+    field("titulo", income ? "Nombre (ej.: Sueldo, Flete, Arriendo)" : "Nombre (ej.: Gas, Internet, Arriendo)", c?.titulo || "")
+    + choose("cada", "¿Cuándo?", EVERY.map(([v, t]) => [v, v === "0" ? "Solo un mes" : t]), every)
+    + choose("tipo", "Tipo", [["","Gasto (se paga)"],["ingreso","Ingreso (se recibe)"]], type)
     + choose("carpeta", "Carpeta", [["","Sin carpeta"], ...[...data.carpetas].sort(byName).map(f => [f.id, f.titulo])], c?.carpeta || "")
-    + field("dia", "Día del mes en que vence (opcional)", c?.dia || "", `inputmode="numeric"`)
-    + choose("cada", "Se repite", EVERY, c?.cada || "1")
-    + field("desde", "Desde qué mes", c ? c.desde || "" : month, `type="month"`)
+    + field("proveedor", income ? "¿De quién se recibe?" : "¿A quién se paga? (opcional)", c?.proveedor || "")
+    + field("fijo", "Monto, si ya lo sabes (opcional)", c?.fijo || "", `inputmode="numeric"`)
+    + field("dia", income ? "Día del mes en que llega (opcional)" : "Día del mes en que vence (opcional)", c?.dia || "", `inputmode="numeric"`)
+    + field("desde", `Desde qué mes (vacío: ${every === "0" ? monthName(viewed) : "siempre"})`, c?.desde || "", `type="month"`)
     + choose("aviso", "Recordatorio", NOTICE, c?.aviso || "7")
-    + field("proveedor", "Proveedor o empresa (opcional)", c?.proveedor || "")
     + field("cliente", "N° de cliente (opcional)", c?.cliente || "")
     + field("enlace", "Enlace para pagar (opcional)", c?.enlace || "", `type="url"`)
-    + field("fijo", "Monto fijo, si siempre es el mismo (opcional)", c?.fijo || "", `inputmode="numeric"`)
     + (c ? `<p class="sub">Al borrarla se quitan sus montos de las tablas.</p>` : ""),
     "Guardar", v => {
-      const titulo = v.titulo.trim(), dia = v.dia.trim(), desde = v.desde.trim();
+      const titulo = v.titulo.trim(), dia = v.dia.trim(), enlace = v.enlace.trim(), fijo = amount(v.fijo);
+      let desde = v.desde.trim();
       if (!titulo) return "Falta el nombre.";
       if (dia && !/^([1-9]|[12]\d|3[01])$/.test(dia)) return "El día debe ser un número del 1 al 31.";
-      if (desde && !/^\d{4}-(0[1-9]|1[0-2])$/.test(desde)) return "El mes debe escribirse así: " + now;
-      if (!desde && v.cada !== "1") return "Indica desde qué mes se repite.";
-      const enlace = v.enlace.trim(), fijo = amount(v.fijo);
+      if (desde && !/^\d{4}-(0[1-9]|1[0-2])$/.test(desde)) return "El mes debe escribirse así: " + viewed;
       if (enlace && !/^https:\/\//i.test(enlace)) return "El enlace debe empezar con https://";
-      if (fijo === null) return "El monto fijo va solo con números.";
-      put("cuentas", { id: c?.id || uid(), titulo, dia, carpeta: v.carpeta, cada: v.cada, desde, aviso: v.aviso,
+      if (fijo === null) return "El monto va solo con números.";
+      /* Al pasar de "solo un mes" a mensual queda para todos los meses. */
+      if (c && c.cada === "0" && v.cada === "1" && desde === c.desde) desde = "";
+      if (!desde && v.cada !== "1") desde = viewed;
+      const key = c?.id || uid();
+      put("cuentas", { id: key, titulo, dia, carpeta: v.carpeta, cada: v.cada, desde, aviso: v.aviso, tipo: v.tipo,
         proveedor: v.proveedor.trim(), cliente: v.cliente.trim(), enlace, fijo });
+      /* Algo de un solo mes con monto queda anotado de inmediato. */
+      if (!c && v.cada === "0" && fijo) put("pagos", { id: payId(key, desde), cat: key, mes: desde, monto: fijo, pagado:"", fecha:"", nota:"" });
     }, c ? () => remove("cuentas", c.id) : null);
 }
 function editFolder(id) {
@@ -624,29 +669,39 @@ const number = v => v === "" || v === undefined ? "" : Number(v);
 const excelDate = s => /^\d{4}-\d\d-\d\d$/.test(s || "") ? (Date.parse(s + "T00:00:00Z") - Date.UTC(1899, 11, 30)) / 86400000 : "";
 const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-/* Cuentas por mes, con subtotal por carpeta y total, usando fórmulas de Excel. */
+/* Cuentas por mes: gastos e ingresos, con subtotal por carpeta, totales y saldo, usando fórmulas. */
 function summarySheet(y) {
   const months = Array.from({ length:12 }, (_, i) => y + "-" + String(i + 1).padStart(2, "0"));
-  const rows = [], totals = [], line = () => rows.length + 4;
+  const rows = [], line = () => rows.length + 4;
   const sum = list => list.reduce((t, v) => t + (Number(v) || 0), 0);
   const rowTotal = (values, style) => [sum(values), style, `SUM(B${line()}:M${line()})`];
-  for (const g of groups(accounts())) {
-    const values = g.items.map(c => months.map(m => number(payment(c.id, m)?.monto)));
-    const subtotal = months.map((_, i) => sum(values.map(v => v[i])));
-    if (g.titulo) {
-      const first = line() + 1, last = line() + g.items.length;
-      rows.push([[g.titulo, 6], ...subtotal.map((v, i) => g.items.length ? [v, 7, `SUM(${colName(i + 1)}${first}:${colName(i + 1)}${last})`] : [0, 7]), rowTotal(subtotal, 7)]);
+  const blankRow = () => Array.from({ length:13 }, () => ["", 6]);
+  const shown = accounts().filter(c => months.some(m => applies(c, m)));
+  const totalRows = [];
+  for (const [title, income] of [["Gastos", false], ["Ingresos", true]]) {
+    rows.push([[title.toUpperCase(), 6], ...blankRow()]);
+    const totals = [];
+    for (const g of groups(ofType(shown, income)).filter(g => g.items.length)) {
+      const values = g.items.map(c => months.map(m => number(payment(c.id, m)?.monto)));
+      const subtotal = months.map((_, i) => sum(values.map(v => v[i])));
+      if (g.titulo) {
+        const first = line() + 1, last = line() + g.items.length;
+        rows.push([[g.titulo, 6], ...subtotal.map((v, i) => [v, 7, `SUM(${colName(i + 1)}${first}:${colName(i + 1)}${last})`]), rowTotal(subtotal, 7)]);
+      }
+      g.items.forEach((c, k) => {
+        totals.push({ row: line(), values: values[k] });
+        rows.push([[c.titulo, 3], ...values[k].map(v => [v, 4]), rowTotal(values[k], 4)]);
+      });
     }
-    g.items.forEach((c, k) => {
-      totals.push({ row: line(), values: values[k] });
-      rows.push([[c.titulo, 3], ...values[k].map(v => [v, 4]), rowTotal(values[k], 4)]);
-    });
+    const column = months.map((_, i) => sum(totals.map(t => t.values[i])));
+    /* Excel admite hasta 255 datos por SUM: con muchas cuentas se escribe el valor. */
+    const formula = col => totals.length && totals.length <= 200 ? `SUM(${totals.map(t => col + t.row).join(",")})` : "";
+    totalRows.push({ row: line(), values: column });
+    rows.push([["Total " + title.toLowerCase(), 8], ...column.map((v, i) => [v, 9, formula(colName(i + 1))]), [sum(column), 9, formula("N")]]);
   }
-  const column = i => sum(totals.map(t => t.values[i]));
-  const formula = col => totals.length ? `SUM(${totals.map(t => col + t.row).join(",")})` : "";
-  /* Excel admite hasta 255 datos por SUM: con muchas cuentas se escribe el valor. */
-  const fits = totals.length <= 200;
-  rows.push([["TOTAL", 8], ...months.map((_, i) => [column(i), 9, fits ? formula(colName(i + 1)) : ""]), [sum(months.map((_, i) => column(i))), 9, fits ? formula("N") : ""]]);
+  const [out, inc] = totalRows, balance = out.values.map((v, i) => inc.values[i] - v);
+  const minus = col => `${col}${inc.row}-${col}${out.row}`;
+  rows.push([["SALDO", 8], ...balance.map((v, i) => [v, 9, minus(colName(i + 1))]), [sum(balance), 9, minus("N")]]);
   return { name:"Resumen " + y, title: (data.title || "Mis Cuentas") + " · Resumen " + y, rows, widths:[28, ...months.map(() => 12), 14],
     head:["Cuenta", ...months.map(m => capital(monthName(m, { month:"long" }))), "Total"] };
 }
@@ -659,19 +714,19 @@ function report(y) {
   for (const a of alerts()) pending.set(payId(a.c.id, a.m), a);
   const due = [...pending.values()].map(x => ({ ...x, date: dueDate(x.c, x.m) })).sort((a, b) => (a.date || a.m).localeCompare(b.date || b.m));
   const money4 = v => [number(v), 4], text = v => [v || "", 3], date = v => [excelDate(v), 5];
-  const month = m => text(capital(monthName(m)));
+  const month = m => text(capital(monthName(m))), kind = c => text(isIncome(c) ? "Ingreso" : "Gasto");
   return workbook([
     summarySheet(y),
-    { name:"Por pagar", title:"Por pagar al " + dayText(today()), filter:true, widths:[18, 28, 18, 24, 16, 14, 20],
-      head:["Carpeta", "Cuenta", "Mes", "Proveedor", "N° de cliente", "Vence", "Monto"],
-      rows: due.map(x => [text(folderName(x.c)), text(x.c.titulo), month(x.m), text(x.c.proveedor), text(x.c.cliente), date(x.date), money4(x.p?.monto)]) },
-    { name:"Pagos " + y, title:"Detalle de pagos " + y, filter:true, widths:[18, 18, 28, 24, 14, 10, 16, 16, 18, 30],
-      head:["Mes", "Carpeta", "Cuenta", "Proveedor", "Monto", "Pagada", "Fecha de pago", "Forma de pago", "N° de documento", "Nota"],
-      rows: paid.map(p => { const c = find(p); return [month(p.mes), text(folderName(c)), text(c.titulo), text(c.proveedor), money4(p.monto), text(p.pagado === "si" ? "Sí" : "No"), date(p.fecha), text(p.forma), text(p.doc), text(p.nota)]; }) },
-    { name:"Cuentas", title:"Datos de las cuentas", filter:true, widths:[18, 28, 24, 18, 16, 18, 14, 50],
-      head:["Carpeta", "Cuenta", "Proveedor", "N° de cliente", "Día de vencimiento", "Se repite", "Monto fijo", "Enlace de pago"],
+    { name:"Pendientes", title:"Pendiente de pagar y recibir al " + dayText(today()), filter:true, widths:[12, 18, 28, 18, 24, 16, 14, 20],
+      head:["Tipo", "Carpeta", "Cuenta", "Mes", "De / a quién", "N° de cliente", "Fecha", "Monto"],
+      rows: due.map(x => [kind(x.c), text(folderName(x.c)), text(x.c.titulo), month(x.m), text(x.c.proveedor), text(x.c.cliente), date(x.date), money4(x.p?.monto)]) },
+    { name:"Movimientos " + y, title:"Detalle de movimientos " + y, filter:true, widths:[18, 12, 18, 28, 24, 14, 16, 16, 16, 18, 30],
+      head:["Mes", "Tipo", "Carpeta", "Cuenta", "De / a quién", "Monto", "Pagado o recibido", "Fecha", "Forma de pago", "N° de documento", "Nota"],
+      rows: paid.map(p => { const c = find(p); return [month(p.mes), kind(c), text(folderName(c)), text(c.titulo), text(c.proveedor), money4(p.monto), text(p.pagado === "si" ? "Sí" : "No"), date(p.fecha), text(p.forma), text(p.doc), text(p.nota)]; }) },
+    { name:"Cuentas", title:"Datos de las cuentas", filter:true, widths:[18, 28, 24, 18, 16, 18, 14, 50, 12],
+      head:["Carpeta", "Cuenta", "De / a quién", "N° de cliente", "Día del mes", "Se repite", "Monto fijo", "Enlace de pago", "Tipo"],
       rows: groups(accounts()).flatMap(g => g.items).map(c => [text(folderName(c)), text(c.titulo), text(c.proveedor), text(c.cliente), [number(c.dia), 3],
-        text(c.dia ? EVERY.find(e => e[0] === (c.cada || "1"))?.[1] : ""), money4(c.fijo), text(c.enlace)]) }
+        text(EVERY.find(e => e[0] === (c.cada || "1"))?.[1]), money4(c.fijo), text(c.enlace), kind(c)]) }
   ]);
 }
 
